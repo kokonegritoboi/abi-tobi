@@ -1,29 +1,45 @@
-import type { Metadata } from "next";
-import { VT323, Share_Tech_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Nunito } from "next/font/google";
 import "./globals.css";
 
-const vt323 = VT323({
-  weight: "400",
+const nunito = Nunito({
   subsets: ["latin"],
-  variable: "--font-osd",
-});
-
-const techMono = Share_Tech_Mono({
-  weight: "400",
-  subsets: ["latin"],
-  variable: "--font-mono",
+  weight: ["600", "700", "800", "900"],
+  variable: "--font-nunito",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "D3KO // Módulo EKO — Experiencia Interactiva 3D",
-  description:
-    "Entorno interactivo 3D estilo PS2 / Boiler Room para explorar D3KO, el módulo EKO, el comercial oficial y el modelo de exportación digital.",
+  title: "Abi & Tobi — Control de Casa",
+  description: "Registro familiar en vivo de pipí, popó, comida y rutinas para Abi y Tobi.",
+  manifest: "/manifest.json",
+  icons: {
+    icon: "/icon.svg",
+    apple: "/icon.svg",
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Abi & Tobi",
+  },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export const viewport: Viewport = {
+  themeColor: "#58CC02",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html lang="es" className={`${vt323.variable} ${techMono.variable}`}>
-      <body style={{ margin: 0, padding: 0, backgroundColor: "#05080b" }}>{children}</body>
+    <html lang="es" className={nunito.variable}>
+      <body>{children}</body>
     </html>
   );
 }

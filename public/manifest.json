@@ -1,0 +1,18 @@
+{
+  "name": "Abi & Tobi — Casa",
+  "short_name": "Abi & Tobi",
+  "description": "Control familiar de pipí, popó, comida y rutinas de Abi y Tobi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#58CC02",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
