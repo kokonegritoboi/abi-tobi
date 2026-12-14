@@ -1,5 +1,7 @@
 "use client";
 
+import type { BarkStyle } from "@/lib/types";
+
 let audioCtx: AudioContext | null = null;
 
 function getCtx(): AudioContext | null {
@@ -39,7 +41,6 @@ function playTone(
   osc.stop(now + duration + 0.02);
 }
 
-// Cute high-pitched Chihuahua double "yip-yip!"
 export function playAbiBark(enabled: boolean) {
   if (!enabled) return;
   const ctx = getCtx();
@@ -50,24 +51,16 @@ export function playAbiBark(enabled: boolean) {
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-
     osc.type = "triangle";
-    const startF = idx === 0 ? 780 : 860;
-    const peakF = idx === 0 ? 1120 : 1220;
-    const endF = idx === 0 ? 520 : 580;
-
-    osc.frequency.setValueAtTime(startF, now);
-    osc.frequency.exponentialRampToValueAtTime(peakF, now + 0.03);
-    osc.frequency.exponentialRampToValueAtTime(endF, now + 0.1);
-
+    osc.frequency.setValueAtTime(idx === 0 ? 780 : 860, now);
+    osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 1120 : 1220, now + 0.03);
+    osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 520 : 580, now + 0.1);
     filter.type = "bandpass";
     filter.frequency.setValueAtTime(1350, now);
     filter.Q.setValueAtTime(2.2, now);
-
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.exponentialRampToValueAtTime(0.24, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
@@ -76,12 +69,10 @@ export function playAbiBark(enabled: boolean) {
   });
 }
 
-// Chunky low-mid Pug "borf!"
 export function playTobiBark(enabled: boolean) {
   if (!enabled) return;
   const ctx = getCtx();
   if (!ctx) return;
-
   const now = ctx.currentTime;
   const osc = ctx.createOscillator();
   const sub = ctx.createOscillator();
@@ -92,28 +83,53 @@ export function playTobiBark(enabled: boolean) {
   osc.frequency.setValueAtTime(290, now);
   osc.frequency.exponentialRampToValueAtTime(380, now + 0.035);
   osc.frequency.exponentialRampToValueAtTime(145, now + 0.17);
-
   sub.type = "triangle";
   sub.frequency.setValueAtTime(150, now);
   sub.frequency.exponentialRampToValueAtTime(95, now + 0.17);
-
   filter.type = "lowpass";
   filter.frequency.setValueAtTime(920, now);
   filter.frequency.exponentialRampToValueAtTime(380, now + 0.17);
-
   gain.gain.setValueAtTime(0.001, now);
   gain.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
   gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
-
   osc.connect(filter);
   sub.connect(filter);
   filter.connect(gain);
   gain.connect(ctx.destination);
-
   osc.start(now);
   sub.start(now);
   osc.stop(now + 0.2);
   sub.stop(now + 0.2);
+}
+
+export function playClassicBark(enabled: boolean) {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+  osc.type = "sawtooth";
+  osc.frequency.setValueAtTime(460, now);
+  osc.frequency.exponentialRampToValueAtTime(620, now + 0.03);
+  osc.frequency.exponentialRampToValueAtTime(240, now + 0.14);
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(1200, now);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.2, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+  osc.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.16);
+}
+
+export function playDogBark(style: BarkStyle, enabled: boolean) {
+  if (style === "agudo") playAbiBark(enabled);
+  else if (style === "grave") playTobiBark(enabled);
+  else playClassicBark(enabled);
 }
 
 export function playSuccessChime(enabled: boolean) {

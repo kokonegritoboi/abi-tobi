@@ -3,6 +3,116 @@ export type EventType = "pipi" | "popo" | "comida" | "agua" | "cuidado";
 export type Consistency = "normal" | "blando" | "liquido" | "accidente" | null;
 export type TimingMode = "ahora" | "encontrado";
 
+export type BreedStyle = "chihuahua" | "pug" | "orejon" | "largo" | "esponjoso";
+export type CoatColor =
+  | "fawn"
+  | "crema"
+  | "apricot"
+  | "chocolate"
+  | "negro"
+  | "blanco"
+  | "plata"
+  | "canela";
+export type MarkingStyle = "solido" | "pecho_blanco" | "mascara" | "manchas" | "bicolor";
+export type EyeStyle = "tierno" | "serio" | "puntitos" | "feliz";
+export type AccessoryStyle =
+  | "ninguno"
+  | "collar_verde"
+  | "collar_azul"
+  | "collar_rojo"
+  | "sombrero"
+  | "lentes"
+  | "mono"
+  | "bufanda";
+export type BarkStyle = "agudo" | "grave" | "mediano";
+
+export interface DogAvatarConfig {
+  breed: BreedStyle;
+  coat: CoatColor;
+  marking: MarkingStyle;
+  eyes: EyeStyle;
+  accessory: AccessoryStyle;
+  bark: BarkStyle;
+}
+
+export interface DogAvatarsMap {
+  abi: DogAvatarConfig;
+  tobi: DogAvatarConfig;
+}
+
+export const DEFAULT_DOG_AVATARS: DogAvatarsMap = {
+  abi: {
+    breed: "chihuahua",
+    coat: "fawn",
+    marking: "pecho_blanco",
+    eyes: "tierno",
+    accessory: "collar_verde",
+    bark: "agudo",
+  },
+  tobi: {
+    breed: "pug",
+    coat: "fawn",
+    marking: "mascara",
+    eyes: "serio",
+    accessory: "ninguno",
+    bark: "grave",
+  },
+};
+
+export const COAT_PALETTES: Record<
+  CoatColor,
+  { label: string; main: string; dark: string; light: string; earInner: string; nose: string }
+> = {
+  fawn: { label: "Arena", main: "#F2C082", dark: "#D89F5E", light: "#FFF1D6", earInner: "#FFBEAB", nose: "#3E4348" },
+  crema: { label: "Crema", main: "#FCE8C5", dark: "#E5C797", light: "#FFFFFF", earInner: "#FFC7B8", nose: "#4A433E" },
+  apricot: { label: "Chabacano", main: "#F4A460", dark: "#D9823B", light: "#FFE6C7", earInner: "#FFB39E", nose: "#3A332E" },
+  chocolate: { label: "Café", main: "#9A6340", dark: "#754629", light: "#E8C7A8", earInner: "#D9957E", nose: "#3A2216" },
+  negro: { label: "Negro", main: "#3A3A40", dark: "#242429", light: "#686872", earInner: "#6E555A", nose: "#16161A" },
+  blanco: { label: "Blanco", main: "#F2F2F5", dark: "#D9D9E0", light: "#FFFFFF", earInner: "#FFC7CF", nose: "#3E4348" },
+  plata: { label: "Plata", main: "#C3C1CC", dark: "#9B98A8", light: "#ECEBF2", earInner: "#E3B8C2", nose: "#383640" },
+  canela: { label: "Canela", main: "#C96E4B", dark: "#A35032", light: "#F5CDB8", earInner: "#F2A594", nose: "#38251E" },
+};
+
+export const BREED_OPTIONS: { value: BreedStyle; label: string; desc: string }[] = [
+  { value: "chihuahua", label: "Chihuahua", desc: "Orejas grandes y cabeza redonda" },
+  { value: "pug", label: "Pug", desc: "Cuadradito, arrugas y cola rizada" },
+  { value: "orejon", label: "Orejón", desc: "Orejas caídas tipo Beagle/Lab" },
+  { value: "largo", label: "Esbelto", desc: "Cuerpo alto tipo Terrier/Salchicha" },
+  { value: "esponjoso", label: "Esponjoso", desc: "Nubecita tipo Pomerania/Poodle" },
+];
+
+export const MARKING_OPTIONS: { value: MarkingStyle; label: string }[] = [
+  { value: "solido", label: "Sólido" },
+  { value: "pecho_blanco", label: "Pecho blanco" },
+  { value: "mascara", label: "Máscara oscura" },
+  { value: "manchas", label: "Manchitas" },
+  { value: "bicolor", label: "Cejas fuego" },
+];
+
+export const EYE_OPTIONS: { value: EyeStyle; label: string }[] = [
+  { value: "tierno", label: "Tiernos" },
+  { value: "serio", label: "Actitud" },
+  { value: "puntitos", label: "Minimal" },
+  { value: "feliz", label: "Sonrientes" },
+];
+
+export const ACCESSORY_OPTIONS: { value: AccessoryStyle; label: string }[] = [
+  { value: "ninguno", label: "Ninguno" },
+  { value: "collar_verde", label: "Pechera verde" },
+  { value: "collar_azul", label: "Collar azul" },
+  { value: "collar_rojo", label: "Collar rojo" },
+  { value: "sombrero", label: "Sombrero 🇲🇽" },
+  { value: "lentes", label: "Lentes 😎" },
+  { value: "mono", label: "Moño 🎀" },
+  { value: "bufanda", label: "Bufanda 🧣" },
+];
+
+export const BARK_OPTIONS: { value: BarkStyle; label: string }[] = [
+  { value: "agudo", label: "Agudo (Yip!)" },
+  { value: "grave", label: "Grave (Borf!)" },
+  { value: "mediano", label: "Clásico (Guau!)" },
+];
+
 export interface PatitasLog {
   id: string;
   dog_slug: DogSlug;
@@ -29,6 +139,7 @@ export interface PatitasSettings {
   pipi_alert_hours: number;
   popo_alert_hours: number;
   family_members: string[];
+  dog_avatars?: DogAvatarsMap;
   updated_at: string;
 }
 

@@ -5,7 +5,10 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
   Consistency,
   DAILY_ROUTINES,
+  DEFAULT_DOG_AVATARS,
   DOG_PROFILES,
+  DogAvatarConfig,
+  DogAvatarsMap,
   DogSlug,
   EventType,
   PatitasLog,
@@ -13,8 +16,9 @@ import {
   RoutineCheck,
   TimingMode,
 } from "@/lib/types";
-import { AbiMascot, MascotMood, MysteryMascot, TobiMascot } from "@/components/DogMascots";
-import { playAbiBark, playLevelUp, playPipiPop, playSoftAlert, playSuccessChime, playTobiBark } from "@/lib/sound";
+import { DogAvatar, MascotMood, MysteryMascot } from "@/components/DogMascots";
+import DogCustomizerModal from "@/components/DogCustomizerModal";
+import { playDogBark, playLevelUp, playPipiPop, playSoftAlert, playSuccessChime } from "@/lib/sound";
 
 type TabKey = "inicio" | "historial" | "rutinas" | "avisos";
 const MX_TZ = "America/Mexico_City";
@@ -108,6 +112,7 @@ export default function PatitasApp() {
     pipi_alert_hours: 5,
     popo_alert_hours: 14,
     family_members: ["Oscar", "Mamá", "Papá", "Casa"],
+    dog_avatars: DEFAULT_DOG_AVATARS,
     updated_at: new Date().toISOString(),
   });
   const [loading, setLoading] = useState(true);
@@ -127,11 +132,22 @@ export default function PatitasApp() {
   const [modalTiming, setModalTiming] = useState<TimingMode>("ahora");
   const [modalNotes, setModalNotes] = useState("");
 
+  const [customizingDog, setCustomizingDog] = useState<"abi" | "tobi" | null>(null);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+
   const [filterDog, setFilterDog] = useState<"all" | DogSlug>("all");
   const [filterType, setFilterType] = useState<"all" | EventType>("all");
   const [notifPermission, setNotifPermission] = useState<string>("default");
 
   const todayKey = useMemo(() => getTodayDateString(), [nowMs]);
+
+  const dogAvatars: DogAvatarsMap = useMemo(
+    () => ({
+      abi: { ...DEFAULT_DOG_AVATARS.abi, ...(settings.dog_avatars?.abi || {}) },
+      tobi: { ...DEFAULT_DOG_AVATARS.tobi, ...(settings.dog_avatars?.tobi || {}) },
+    }),
+    [settings.dog_avatars]
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -219,6 +235,9 @@ export default function PatitasApp() {
             if (data) setChecks(data as RoutineCheck[]);
           });
       })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "patitas_settings" }, (payload) => {
+        if (payload.new) setSettings(payload.new as PatitasSettings);
+      })
       .subscribe((status) => {
         if (status === "SUBSCRIBED") setRealtimeStatus("live");
         else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setRealtimeStatus("offline");
@@ -243,6 +262,31 @@ export default function PatitasApp() {
     setSoundEnabled(next);
     localStorage.setItem("patitas_sound", String(next));
     if (next) playPipiPop(true);
+  };
+
+  const saveDogAvatar = async (slug: "abi" | "tobi", nextConfig: DogAvatarConfig) => {
+    setSavingAvatar(true);
+    try {
+      const merged: DogAvatarsMap = {
+        ...dogAvatars,
+        [slug]: nextConfig,
+      };
+      setSettings((prev) => ({ ...prev, dog_avatars: merged }));
+      const { error } = await supabase
+        .from("patitas_settings")
+        .update({ dog_avatars: merged, updated_at: new Date().toISOString() })
+        .eq("id", "casa");
+      if (error) {
+        showToast("No se pudo guardar el diseño.");
+        playSoftAlert(soundEnabled);
+        return;
+      }
+      setCustomizingDog(null);
+      playDogBark(nextConfig.bark, soundEnabled);
+      showToast(`¡Nuevo look de ${DOG_PROFILES[slug].name} guardado para toda la casa! 🎨`);
+    } finally {
+      setSavingAvatar(false);
+    }
   };
 
   const quickLog = async (dog: DogSlug, eventType: EventType, notes?: string) => {
@@ -507,7 +551,7 @@ export default function PatitasApp() {
         todayTotalLogs > 0
           ? `¡Racha activa de ${Math.max(1, streakDays)} día${streakDays === 1 ? "" : "s"} en casa! 🔥`
           : "¡Buen día! Todo listo para registrar a Abi y Tobi",
-      sub: "Cada registro se sincroniza al instante en los celulares de toda la casa.",
+      sub: "Toca a los perritos para escucharlos ladrar o personalízalos en 🎨.",
     };
   }, [dogStats, unknownCount, todayTotalLogs, streakDays]);
 
@@ -579,11 +623,14 @@ export default function PatitasApp() {
           <>
             <section className={`coach-banner ${coachState.tone}`}>
               <div style={{ flexShrink: 0 }}>
-                {coachState.dog === "abi" ? (
-                  <AbiMascot interactive onBark={() => playAbiBark(soundEnabled)} mood={coachState.tone === "urgent" ? "urgent" : "proud"} size={70} />
-                ) : (
-                  <TobiMascot interactive onBark={() => playTobiBark(soundEnabled)} mood={coachState.tone === "urgent" ? "urgent" : "proud"} size={70} />
-                )}
+                <DogAvatar
+                  config={dogAvatars[coachState.dog]}
+                  dogName={DOG_PROFILES[coachState.dog].name}
+                  interactive
+                  onBark={() => playDogBark(dogAvatars[coachState.dog].bark, soundEnabled)}
+                  mood={coachState.tone === "urgent" ? "urgent" : "proud"}
+                  size={70}
+                />
               </div>
               <div className="speech-bubble">
                 <p className="speech-title">{coachState.title}</p>
@@ -607,21 +654,34 @@ export default function PatitasApp() {
               {(["abi", "tobi"] as const).map((slug) => {
                 const profile = DOG_PROFILES[slug];
                 const st = dogStats[slug];
+                const avatarCfg = dogAvatars[slug];
                 return (
                   <article key={slug} className="dog-card">
                     <div className="dog-card-top">
                       <div className="dog-avatar-wrap" style={{ background: profile.softBg }}>
-                        {slug === "abi" ? (
-                          <AbiMascot interactive showGrass onBark={() => playAbiBark(soundEnabled)} mood={st.mood} size={82} />
-                        ) : (
-                          <TobiMascot interactive showGrass onBark={() => playTobiBark(soundEnabled)} mood={st.mood} size={82} />
-                        )}
+                        <DogAvatar
+                          config={avatarCfg}
+                          dogName={profile.name}
+                          interactive
+                          showGrass
+                          onBark={() => playDogBark(avatarCfg.bark, soundEnabled)}
+                          mood={st.mood}
+                          size={82}
+                        />
                         <span className="tap-hint">Tócame 🐾</span>
                       </div>
                       <div className="dog-meta">
                         <div className="dog-name-row">
                           <h2 className="dog-name">{profile.name}</h2>
                           <span className="breed-tag">{profile.breed}</span>
+                          <button
+                            type="button"
+                            className="edit-dog-btn"
+                            onClick={() => setCustomizingDog(slug)}
+                            title={`Personalizar a ${profile.name}`}
+                          >
+                            🎨 Editar
+                          </button>
                         </div>
                         <div className="elapsed-grid">
                           <div
@@ -780,7 +840,13 @@ export default function PatitasApp() {
               return (
                 <section key={slug} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
-                    {slug === "abi" ? <AbiMascot size={44} mood="happy" /> : <TobiMascot size={44} mood="happy" />}
+                    <DogAvatar
+                      config={dogAvatars[slug]}
+                      dogName={profile.name}
+                      size={50}
+                      interactive
+                      onBark={() => playDogBark(dogAvatars[slug].bark, soundEnabled)}
+                    />
                     <div>
                       <div style={{ fontWeight: 900, fontSize: 18 }}>{profile.name} ({profile.breed})</div>
                       <div style={{ fontWeight: 700, fontSize: 12, color: "var(--duo-wolf)" }}>{profile.tip}</div>
@@ -826,7 +892,14 @@ export default function PatitasApp() {
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900 }}>Avisos y Familia</h2>
             <section className="dog-card">
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <TobiMascot mood="proud" size={62} />
+                <DogAvatar
+                  config={dogAvatars.tobi}
+                  dogName="Tobi"
+                  mood="proud"
+                  size={64}
+                  interactive
+                  onBark={() => playDogBark(dogAvatars.tobi.bark, soundEnabled)}
+                />
                 <div>
                   <div style={{ fontWeight: 900, fontSize: 17 }}>Notificaciones estilo Duolingo</div>
                   <div style={{ fontWeight: 700, fontSize: 13, color: "var(--duo-wolf)" }}>
@@ -854,6 +927,18 @@ export default function PatitasApp() {
                   }
                 >
                   Probar aviso
+                </button>
+              </div>
+            </section>
+
+            <section className="dog-card">
+              <div style={{ fontWeight: 900, fontSize: 16 }}>Personalizar perritos 🎨</div>
+              <div className="option-grid-2">
+                <button type="button" className="duo-btn duo-btn-outline" onClick={() => setCustomizingDog("abi")}>
+                  🎨 Editar a Abi
+                </button>
+                <button type="button" className="duo-btn duo-btn-outline" onClick={() => setCustomizingDog("tobi")}>
+                  🎨 Editar a Tobi
                 </button>
               </div>
             </section>
@@ -916,6 +1001,17 @@ export default function PatitasApp() {
           <span>Avisos</span>
         </button>
       </nav>
+
+      {customizingDog && (
+        <DogCustomizerModal
+          dogName={DOG_PROFILES[customizingDog].name}
+          initialConfig={dogAvatars[customizingDog]}
+          soundEnabled={soundEnabled}
+          saving={savingAvatar}
+          onClose={() => setCustomizingDog(null)}
+          onSave={(cfg) => saveDogAvatar(customizingDog, cfg)}
+        />
+      )}
 
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
@@ -981,7 +1077,7 @@ export default function PatitasApp() {
         <div className="modal-backdrop" onClick={() => setShowUserPicker(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <AbiMascot mood="happy" size={56} />
+              <DogAvatar config={dogAvatars.abi} dogName="Abi" mood="happy" size={58} />
               <div>
                 <h3 className="modal-title">¿Quién está usando la app?</h3>
                 <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "var(--duo-wolf)" }}>

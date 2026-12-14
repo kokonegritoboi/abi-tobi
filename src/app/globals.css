@@ -429,3 +429,82 @@ button, input, textarea { font-family: inherit; }
   color: var(--duo-wolf);
   opacity: 0.85;
 }
+
+
+/* Dog Customizer Studio */
+.customizer-sheet {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.customizer-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 12px 10px;
+  border-radius: 20px;
+  background: #F4F8FB;
+  border: 2px solid var(--duo-swan);
+}
+
+.customizer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+}
+
+.swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.swatch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 2px solid var(--duo-swan);
+  border-bottom: 4px solid var(--duo-swan);
+  background: var(--duo-snow);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--duo-eel);
+  cursor: pointer;
+}
+
+.swatch-btn.selected {
+  background: var(--duo-blue-light);
+  border-color: var(--duo-blue);
+  border-bottom-color: var(--duo-blue-dark);
+  color: var(--duo-blue-dark);
+}
+
+.swatch-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid rgba(0, 0, 0, 0.12);
+}
+
+.edit-dog-btn {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--duo-swan);
+  border-bottom: 3px solid var(--duo-swan);
+  background: var(--duo-snow);
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--duo-eel);
+  cursor: pointer;
+}
+
+.edit-dog-btn:active {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
