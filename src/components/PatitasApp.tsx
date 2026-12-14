@@ -14,7 +14,7 @@ import {
   TimingMode,
 } from "@/lib/types";
 import { AbiMascot, MascotMood, MysteryMascot, TobiMascot } from "@/components/DogMascots";
-import { playLevelUp, playPipiPop, playSoftAlert, playSuccessChime } from "@/lib/sound";
+import { playAbiBark, playLevelUp, playPipiPop, playSoftAlert, playSuccessChime, playTobiBark } from "@/lib/sound";
 
 type TabKey = "inicio" | "historial" | "rutinas" | "avisos";
 const MX_TZ = "America/Mexico_City";
@@ -445,7 +445,8 @@ export default function PatitasApp() {
       const pipiOverdue = pipiElapsed.hours !== null && pipiElapsed.hours >= settings.pipi_alert_hours;
       const popoOverdue = popoElapsed.hours !== null && popoElapsed.hours >= settings.popo_alert_hours;
       let mood: MascotMood = "happy";
-      if (pipiOverdue || popoOverdue) mood = "urgent";
+      if (lastPopo?.consistency === "liquido") mood = "sick";
+      else if (pipiOverdue || popoOverdue) mood = "urgent";
       else if (todayPipi > 0 && todayPopo > 0) mood = "proud";
       else if (dogLogs.length === 0) mood = "sleepy";
       return { lastPipi, lastPopo, todayPipi, todayPopo, pipiElapsed, popoElapsed, pipiOverdue, popoOverdue, mood };
@@ -579,9 +580,9 @@ export default function PatitasApp() {
             <section className={`coach-banner ${coachState.tone}`}>
               <div style={{ flexShrink: 0 }}>
                 {coachState.dog === "abi" ? (
-                  <AbiMascot mood={coachState.tone === "urgent" ? "urgent" : "proud"} size={66} />
+                  <AbiMascot interactive onBark={() => playAbiBark(soundEnabled)} mood={coachState.tone === "urgent" ? "urgent" : "proud"} size={70} />
                 ) : (
-                  <TobiMascot mood={coachState.tone === "urgent" ? "urgent" : "proud"} size={66} />
+                  <TobiMascot interactive onBark={() => playTobiBark(soundEnabled)} mood={coachState.tone === "urgent" ? "urgent" : "proud"} size={70} />
                 )}
               </div>
               <div className="speech-bubble">
@@ -610,7 +611,12 @@ export default function PatitasApp() {
                   <article key={slug} className="dog-card">
                     <div className="dog-card-top">
                       <div className="dog-avatar-wrap" style={{ background: profile.softBg }}>
-                        {slug === "abi" ? <AbiMascot mood={st.mood} size={76} /> : <TobiMascot mood={st.mood} size={76} />}
+                        {slug === "abi" ? (
+                          <AbiMascot interactive showGrass onBark={() => playAbiBark(soundEnabled)} mood={st.mood} size={82} />
+                        ) : (
+                          <TobiMascot interactive showGrass onBark={() => playTobiBark(soundEnabled)} mood={st.mood} size={82} />
+                        )}
+                        <span className="tap-hint">Tócame 🐾</span>
                       </div>
                       <div className="dog-meta">
                         <div className="dog-name-row">
