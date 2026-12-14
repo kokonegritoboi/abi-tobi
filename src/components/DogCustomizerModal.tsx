@@ -12,6 +12,7 @@ import {
   MARKING_OPTIONS,
 } from "@/lib/types";
 import { DogAvatar } from "@/components/DogMascots";
+import { IconCheck, IconClose, IconPalette, IconShuffle, IconSoundOn } from "@/components/DuoIcons";
 import { playDogBark } from "@/lib/sound";
 
 interface DogCustomizerModalProps {
@@ -53,13 +54,16 @@ export default function DogCustomizerModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-sheet customizer-sheet" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <h3 className="modal-title">🎨 Personalizar a {dogName}</h3>
+          <h3 className="modal-title" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <IconPalette size={20} />
+            <span>Personalizar a {dogName}</span>
+          </h3>
           <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="icon-btn" onClick={randomize} title="Aleatorio">
-              🎲
+            <button type="button" className="icon-btn" onClick={randomize} title="Aleatorio" aria-label="Aleatorio">
+              <IconShuffle size={18} />
             </button>
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar">
-              ✕
+              <IconClose size={16} />
             </button>
           </div>
         </div>
@@ -76,7 +80,8 @@ export default function DogCustomizerModal({
             onBark={() => playDogBark(draft.bark, soundEnabled)}
           />
           <span className="tap-hint" style={{ marginTop: 4 }}>
-            Toca a {dogName} para escuchar su ladrido 🔊
+            <IconSoundOn size={13} />
+            <span>Toca a {dogName} para escuchar su ladrido</span>
           </span>
         </div>
 
@@ -84,10 +89,10 @@ export default function DogCustomizerModal({
         <div className="chip-row" style={{ justifyContent: "space-between" }}>
           {(
             [
-              ["raza", "🐶 Raza"],
-              ["color", "🎨 Color"],
-              ["cara", "👀 Ojos"],
-              ["extra", "🎩 Extra"],
+              ["raza", "Raza"],
+              ["color", "Color"],
+              ["cara", "Ojos"],
+              ["extra", "Extra"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -211,7 +216,14 @@ export default function DogCustomizerModal({
           disabled={saving}
           onClick={() => onSave(draft)}
         >
-          {saving ? "Guardando..." : `Guardar a ${dogName} para toda la casa ✓`}
+          {saving ? (
+            "Guardando..."
+          ) : (
+            <>
+              <IconCheck size={16} color="#FFFFFF" />
+              <span>Guardar a {dogName} para toda la casa</span>
+            </>
+          )}
         </button>
       </div>
     </div>

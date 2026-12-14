@@ -18,6 +18,32 @@ import {
 } from "@/lib/types";
 import { DogAvatar, MascotMood, MysteryMascot } from "@/components/DogMascots";
 import DogCustomizerModal from "@/components/DogCustomizerModal";
+import {
+  IconBell,
+  IconCheck,
+  IconClock,
+  IconClose,
+  IconComida,
+  IconComidaLight,
+  IconDot,
+  IconHistory,
+  IconHome,
+  IconPalette,
+  IconPaw,
+  IconPipi,
+  IconPipiLight,
+  IconPopo,
+  IconPopoLight,
+  IconSearch,
+  IconShare,
+  IconSoundOff,
+  IconSoundOn,
+  IconSparkle,
+  IconStar,
+  IconStreak,
+  IconUser,
+  IconXp,
+} from "@/components/DuoIcons";
 import { playDogBark, playLevelUp, playPipiPop, playSoftAlert, playSuccessChime } from "@/lib/sound";
 
 type TabKey = "inicio" | "historial" | "rutinas" | "avisos";
@@ -56,6 +82,34 @@ function formatTimeMX(iso: string): string {
     minute: "2-digit",
     hour12: true,
   }).format(new Date(iso));
+}
+
+function formatTimeHHMM(date: Date): string {
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function getCurrentTimeHHMM(): string {
+  return formatTimeHHMM(new Date());
+}
+
+function getOffsetTimeHHMM(minsAgo: number): string {
+  return formatTimeHHMM(new Date(Date.now() - minsAgo * 60000));
+}
+
+function buildOccurredAtIso(hhmm: string): string {
+  const now = new Date();
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return now.toISOString();
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+  // If chosen time is more than 15 minutes in the future (e.g. logging 11:45pm at 12:05am), treat as yesterday
+  if (target.getTime() - now.getTime() > 15 * 60000) {
+    target.setDate(target.getDate() - 1);
+  }
+  return target.toISOString();
 }
 
 function formatDayLabel(dateKey: string, todayKey: string): string {
@@ -127,9 +181,10 @@ export default function PatitasApp() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalDog, setModalDog] = useState<DogSlug>("abi");
-  const [modalType, setModalType] = useState<EventType>("popo");
+  const [modalType, setModalType] = useState<EventType>("pipi");
   const [modalConsistency, setModalConsistency] = useState<Consistency>("normal");
   const [modalTiming, setModalTiming] = useState<TimingMode>("ahora");
+  const [modalTime, setModalTime] = useState<string>(() => getCurrentTimeHHMM());
   const [modalNotes, setModalNotes] = useState("");
 
   const [customizingDog, setCustomizingDog] = useState<"abi" | "tobi" | null>(null);
@@ -213,7 +268,7 @@ export default function PatitasApp() {
           });
           const dogName = newLog.dog_slug === "abi" ? "Abi" : newLog.dog_slug === "tobi" ? "Tobi" : "Sin dueño";
           const evLabel =
-            newLog.event_type === "pipi" ? "pipí 💧" : newLog.event_type === "popo" ? "popó 💩" : "comida 🥣";
+            newLog.event_type === "pipi" ? "pipí" : newLog.event_type === "popo" ? "popó" : "comida";
           if (newLog.logged_by !== currentUser) {
             showToast(`${newLog.logged_by} registró ${evLabel} de ${dogName}`);
             playPipiPop(soundEnabled);
@@ -283,47 +338,9 @@ export default function PatitasApp() {
       }
       setCustomizingDog(null);
       playDogBark(nextConfig.bark, soundEnabled);
-      showToast(`¡Nuevo look de ${DOG_PROFILES[slug].name} guardado para toda la casa! 🎨`);
+      showToast(`Nuevo look de ${DOG_PROFILES[slug].name} guardado para toda la casa.`);
     } finally {
       setSavingAvatar(false);
-    }
-  };
-
-  const quickLog = async (dog: DogSlug, eventType: EventType, notes?: string) => {
-    if (submitting) return;
-    setSubmitting(true);
-    try {
-      const { data, error } = await supabase
-        .from("patitas_logs")
-        .insert({
-          dog_slug: dog,
-          event_type: eventType,
-          consistency: null,
-          timing_mode: "ahora",
-          logged_by: currentUser,
-          notes: notes || null,
-          occurred_at: new Date().toISOString(),
-        })
-        .select()
-        .single();
-      if (error) {
-        showToast("No se pudo guardar. Intenta otra vez.");
-        playSoftAlert(soundEnabled);
-        return;
-      }
-      if (data) {
-        setLogs((prev) => (prev.some((x) => x.id === data.id) ? prev : [data as PatitasLog, ...prev]));
-      }
-      const dogLabel = dog === "abi" ? "Abi" : dog === "tobi" ? "Tobi" : "Sin dueño";
-      if (eventType === "pipi") {
-        playPipiPop(soundEnabled);
-        showToast(`¡+10 XP! Pipí de ${dogLabel} guardado 💧`);
-      } else {
-        playSuccessChime(soundEnabled);
-        showToast(`¡+10 XP! Comida de ${dogLabel} guardada 🥣`);
-      }
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -332,7 +349,10 @@ export default function PatitasApp() {
     setModalType(eventType);
     setModalConsistency(eventType === "popo" ? "normal" : null);
     setModalTiming(dog === "unknown" ? "encontrado" : "ahora");
-    setModalNotes("");
+    setModalTime(getCurrentTimeHHMM());
+    setModalNotes(
+      eventType === "comida" && dog !== "unknown" ? `Porción normal (${DOG_PROFILES[dog].portionShort})` : ""
+    );
     setModalOpen(true);
   };
 
@@ -340,6 +360,7 @@ export default function PatitasApp() {
     if (submitting) return;
     setSubmitting(true);
     try {
+      const occurredIso = buildOccurredAtIso(modalTime);
       const { data, error } = await supabase
         .from("patitas_logs")
         .insert({
@@ -349,7 +370,7 @@ export default function PatitasApp() {
           timing_mode: modalTiming,
           logged_by: currentUser,
           notes: modalNotes.trim() || null,
-          occurred_at: new Date().toISOString(),
+          occurred_at: occurredIso,
         })
         .select()
         .single();
@@ -359,15 +380,29 @@ export default function PatitasApp() {
         return;
       }
       if (data) {
-        setLogs((prev) => (prev.some((x) => x.id === data.id) ? prev : [data as PatitasLog, ...prev]));
+        setLogs((prev) =>
+          prev.some((x) => x.id === data.id)
+            ? prev
+            : [data as PatitasLog, ...prev].sort(
+                (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()
+              )
+        );
       }
       setModalOpen(false);
-      if (modalConsistency === "liquido") {
+      const dogLabel = modalDog === "abi" ? "Abi" : modalDog === "tobi" ? "Tobi" : "Sin dueño";
+      const timeLabel = formatTimeMX(occurredIso);
+      if (modalType === "popo" && modalConsistency === "liquido") {
         playSoftAlert(soundEnabled);
-        showToast("Popó líquido registrado 🚨 Avisen si se repite.");
+        showToast(`Popó líquido de ${dogLabel} registrado (${timeLabel}). Avisen si se repite.`);
+      } else if (modalType === "pipi") {
+        playPipiPop(soundEnabled);
+        showToast(`+10 XP · Pipí de ${dogLabel} guardado (${timeLabel})`);
+      } else if (modalType === "comida") {
+        playSuccessChime(soundEnabled);
+        showToast(`+10 XP · Comida de ${dogLabel} guardada (${timeLabel})`);
       } else {
         playLevelUp(soundEnabled);
-        showToast("¡+15 XP! Registro guardado para toda la casa 🎉");
+        showToast(`+15 XP · Popó de ${dogLabel} guardado (${timeLabel})`);
       }
     } finally {
       setSubmitting(false);
@@ -384,7 +419,7 @@ export default function PatitasApp() {
     if (!error && data) {
       setLogs((prev) => prev.map((x) => (x.id === logId ? (data as PatitasLog) : x)));
       playSuccessChime(soundEnabled);
-      showToast(`¡Caso resuelto! Asignado a ${dog === "abi" ? "Abi" : "Tobi"} 🕵️`);
+      showToast(`Caso resuelto: asignado a ${dog === "abi" ? "Abi" : "Tobi"}.`);
     }
   };
 
@@ -410,7 +445,7 @@ export default function PatitasApp() {
       if (!error && data) {
         setChecks((prev) => [...prev, data as RoutineCheck]);
         playLevelUp(soundEnabled);
-        showToast("¡Rutina completada! +15 XP ⭐");
+        showToast("Rutina completada (+15 XP)");
       }
     }
   };
@@ -449,10 +484,10 @@ export default function PatitasApp() {
     if (perm === "granted") {
       playLevelUp(soundEnabled);
       sendLocalNotification(
-        "¡Avisos activados en casa! 🐾",
+        "Avisos activados en casa",
         "Abi y Tobi te avisarán cuando lleven muchas horas sin hacer pipí o popó."
       );
-      showToast("¡Notificaciones activadas! 🔔");
+      showToast("Notificaciones activadas.");
     }
   };
 
@@ -462,7 +497,7 @@ export default function PatitasApp() {
       try {
         await navigator.share({
           title: "Abi & Tobi — Control de Casa",
-          text: "Aquí registramos en vivo el pipí, popó y comida de Abi y Tobi 🐾",
+          text: "Aquí registramos en vivo el pipí, popó y comida de Abi y Tobi.",
           url,
         });
         return;
@@ -472,7 +507,7 @@ export default function PatitasApp() {
     }
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(url);
-      showToast("¡Link copiado! Pégaselo al grupo de la casa 📋");
+      showToast("Link copiado. Pégaselo al grupo de la casa.");
     }
   };
 
@@ -515,15 +550,15 @@ export default function PatitasApp() {
       return {
         tone: "urgent" as const,
         dog: "abi" as const,
-        title: `¡Ojo con Abi! ${dogStats.abi.pipiElapsed.label} sin pipí`,
-        sub: "Ya pasó el tiempo de alerta. Si ya hizo en su lugar, regístralo en 1 toque.",
+        title: `Ojo con Abi: ${dogStats.abi.pipiElapsed.label} sin pipí`,
+        sub: "Ya pasó el tiempo de alerta. Si ya hizo en su lugar, regístralo con su hora.",
       };
     }
     if (dogStats.tobi.pipiOverdue) {
       return {
         tone: "urgent" as const,
         dog: "tobi" as const,
-        title: `¡Tobi te está viendo! ${dogStats.tobi.pipiElapsed.label} sin pipí`,
+        title: `Tobi te está viendo: ${dogStats.tobi.pipiElapsed.label} sin pipí`,
         sub: "Dale una vueltita rápida o revisa si ya dejó regalito.",
       };
     }
@@ -540,7 +575,7 @@ export default function PatitasApp() {
       return {
         tone: "happy" as const,
         dog: "tobi" as const,
-        title: `Hay ${unknownCount} registro${unknownCount > 1 ? "s" : ""} sin culpable hoy 🕵️`,
+        title: `Hay ${unknownCount} registro${unknownCount > 1 ? "s" : ""} sin culpable hoy`,
         sub: "Si alguien sabe si fue Abi o Tobi, asígnalo en Historial.",
       };
     }
@@ -549,9 +584,9 @@ export default function PatitasApp() {
       dog: "abi" as const,
       title:
         todayTotalLogs > 0
-          ? `¡Racha activa de ${Math.max(1, streakDays)} día${streakDays === 1 ? "" : "s"} en casa! 🔥`
-          : "¡Buen día! Todo listo para registrar a Abi y Tobi",
-      sub: "Toca a los perritos para escucharlos ladrar o personalízalos en 🎨.",
+          ? `Racha activa de ${Math.max(1, streakDays)} día${streakDays === 1 ? "" : "s"} en casa`
+          : "Buen día: todo listo para registrar a Abi y Tobi",
+      sub: "Toca a los perritos para escucharlos ladrar o personalízalos en Editar.",
     };
   }, [dogStats, unknownCount, todayTotalLogs, streakDays]);
 
@@ -575,19 +610,39 @@ export default function PatitasApp() {
     return Object.entries(groups).sort(([a], [b]) => (a < b ? 1 : -1));
   }, [filteredLogs]);
 
+  const modalTitleText =
+    modalDog === "unknown"
+      ? "Hallazgo en casa"
+      : `${modalType === "pipi" ? "Pipí" : modalType === "popo" ? "Popó" : "Comida"} de ${
+          modalDog === "abi" ? "Abi" : "Tobi"
+        }`;
+
+  const quickNoteChips =
+    modalType === "pipi"
+      ? ["Tapete", "Patio", "Accidente"]
+      : modalType === "comida" && modalDog !== "unknown"
+      ? [`Porción normal (${DOG_PROFILES[modalDog].portionShort})`, "Media porción", "Premio"]
+      : ["En el patio", "En el tapete", "En paseo"];
+
   return (
     <div className="app-shell">
       <header className="top-bar">
         <div className="top-stats">
-          <span className="stat-pill streak" title="Racha de días registrando">🔥 {streakDays}</span>
-          <span className="stat-pill xp" title="Puntos de hoy">⚡ {(todayTotalLogs + checks.length) * 10} XP</span>
+          <span className="stat-pill streak" title="Racha de días registrando">
+            <IconStreak size={16} />
+            <span>{streakDays}</span>
+          </span>
+          <span className="stat-pill xp" title="Puntos de hoy">
+            <IconXp size={16} />
+            <span>{(todayTotalLogs + checks.length) * 10} XP</span>
+          </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button type="button" className="icon-btn" onClick={toggleSound} aria-label="Sonido">
-            {soundEnabled ? "🔊" : "🔇"}
+            {soundEnabled ? <IconSoundOn size={18} /> : <IconSoundOff size={18} />}
           </button>
           <button type="button" className="user-pill" onClick={() => setShowUserPicker(true)}>
-            <span>👤</span>
+            <IconUser size={15} />
             <span>{currentUser}</span>
           </button>
         </div>
@@ -599,9 +654,10 @@ export default function PatitasApp() {
           <button
             type="button"
             onClick={() => setToast(null)}
-            style={{ background: "none", border: "none", color: "#fff", fontWeight: 900, cursor: "pointer" }}
+            aria-label="Cerrar aviso"
+            style={{ background: "none", border: "none", display: "inline-flex", cursor: "pointer", padding: 2 }}
           >
-            ✕
+            <IconClose size={14} color="#FFFFFF" />
           </button>
         </div>
       )}
@@ -668,7 +724,10 @@ export default function PatitasApp() {
                           mood={st.mood}
                           size={82}
                         />
-                        <span className="tap-hint">Tócame 🐾</span>
+                        <span className="tap-hint">
+                          <IconPaw size={12} />
+                          <span>Tócame</span>
+                        </span>
                       </div>
                       <div className="dog-meta">
                         <div className="dog-name-row">
@@ -680,7 +739,8 @@ export default function PatitasApp() {
                             onClick={() => setCustomizingDog(slug)}
                             title={`Personalizar a ${profile.name}`}
                           >
-                            🎨 Editar
+                            <IconPalette size={14} />
+                            <span>Editar</span>
                           </button>
                         </div>
                         <div className="elapsed-grid">
@@ -695,7 +755,10 @@ export default function PatitasApp() {
                                 : ""
                             }`}
                           >
-                            <span className="elapsed-label">💧 Pipí ({st.todayPipi} hoy)</span>
+                            <span className="elapsed-label">
+                              <IconPipi size={13} />
+                              <span>Pipí ({st.todayPipi} hoy)</span>
+                            </span>
                             <span className="elapsed-value">{st.pipiElapsed.label}</span>
                             <span className="elapsed-sub">
                               {st.lastPipi ? formatTimeMX(st.lastPipi.occurred_at) : "Toca para anotar"}
@@ -710,7 +773,10 @@ export default function PatitasApp() {
                                 : ""
                             }`}
                           >
-                            <span className="elapsed-label">💩 Popó ({st.todayPopo} hoy)</span>
+                            <span className="elapsed-label">
+                              <IconPopo size={13} />
+                              <span>Popó ({st.todayPopo} hoy)</span>
+                            </span>
                             <span className="elapsed-value">{st.popoElapsed.label}</span>
                             <span className="elapsed-sub">
                               {st.lastPopo
@@ -722,21 +788,34 @@ export default function PatitasApp() {
                       </div>
                     </div>
 
-                    <div className="duo-actions">
-                      <button type="button" className="duo-btn duo-btn-blue" disabled={submitting} onClick={() => quickLog(slug, "pipi")}>
-                        💧 Pipí
+                    <div className="duo-actions duo-actions-3">
+                      <button
+                        type="button"
+                        className="duo-btn duo-btn-blue"
+                        disabled={submitting}
+                        onClick={() => openDetailModal(slug, "pipi")}
+                      >
+                        <IconPipiLight size={16} />
+                        <span>Pipí</span>
                       </button>
-                      <button type="button" className="duo-btn duo-btn-green" disabled={submitting} onClick={() => openDetailModal(slug, "popo")}>
-                        💩 Popó
+                      <button
+                        type="button"
+                        className="duo-btn duo-btn-green"
+                        disabled={submitting}
+                        onClick={() => openDetailModal(slug, "popo")}
+                      >
+                        <IconPopoLight size={16} />
+                        <span>Popó</span>
                       </button>
                       <button
                         type="button"
                         className="duo-btn duo-btn-orange"
                         disabled={submitting}
-                        onClick={() => quickLog(slug, "comida", profile.portion)}
+                        onClick={() => openDetailModal(slug, "comida")}
                         title={`Registrar comida (${profile.portion})`}
                       >
-                        🥣
+                        <IconComidaLight size={16} />
+                        <span>Comida</span>
                       </button>
                     </div>
                   </article>
@@ -749,7 +828,8 @@ export default function PatitasApp() {
               className="duo-btn duo-btn-purple duo-btn-full"
               onClick={() => openDetailModal("unknown", "popo")}
             >
-              🕵️ Encontré pipí o popó (no sé de quién)
+              <IconSearch size={17} />
+              <span>Encontré pipí o popó (no sé de quién)</span>
             </button>
 
             <section>
@@ -769,7 +849,7 @@ export default function PatitasApp() {
                 </div>
               ) : logs.slice(0, 4).length === 0 ? (
                 <div className="goal-card" style={{ textAlign: "center", fontWeight: 800, color: "var(--duo-wolf)" }}>
-                  Aún no hay registros. ¡Toca Pipí o Popó arriba para estrenar!
+                  Aún no hay registros. Toca Pipí, Popó o Comida arriba para estrenar.
                 </div>
               ) : (
                 logs.slice(0, 4).map((item) => (
@@ -787,9 +867,9 @@ export default function PatitasApp() {
               {(
                 [
                   ["all", "Todos"],
-                  ["abi", "Abi 🐕"],
-                  ["tobi", "Tobi 🐶"],
-                  ["unknown", "Sin dueño 🕵️"],
+                  ["abi", "Abi"],
+                  ["tobi", "Tobi"],
+                  ["unknown", "Sin dueño"],
                 ] as const
               ).map(([val, label]) => (
                 <button key={val} type="button" className={`chip ${filterDog === val ? "active" : ""}`} onClick={() => setFilterDog(val)}>
@@ -801,13 +881,16 @@ export default function PatitasApp() {
               {(
                 [
                   ["all", "Todo"],
-                  ["pipi", "💧 Pipí"],
-                  ["popo", "💩 Popó"],
-                  ["comida", "🥣 Comida"],
+                  ["pipi", "Pipí"],
+                  ["popo", "Popó"],
+                  ["comida", "Comida"],
                 ] as const
               ).map(([val, label]) => (
                 <button key={val} type="button" className={`chip ${filterType === val ? "active" : ""}`} onClick={() => setFilterType(val)}>
-                  {label}
+                  {val === "pipi" && <IconPipi size={13} />}
+                  {val === "popo" && <IconPopo size={13} />}
+                  {val === "comida" && <IconComida size={13} />}
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -832,7 +915,10 @@ export default function PatitasApp() {
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900 }}>Rutinas de hoy</h2>
-              <span className="stat-pill xp">✅ {checks.length}/{DAILY_ROUTINES.length}</span>
+              <span className="stat-pill xp">
+                <IconCheck size={14} color="#A67600" />
+                <span>{checks.length}/{DAILY_ROUTINES.length}</span>
+              </span>
             </div>
             {(["abi", "tobi"] as const).map((slug) => {
               const profile = DOG_PROFILES[slug];
@@ -865,7 +951,9 @@ export default function PatitasApp() {
                           if (e.key === "Enter" || e.key === " ") toggleRoutine(slug, routine.key);
                         }}
                       >
-                        <div className="routine-check">{checked ? "✓" : ""}</div>
+                        <div className="routine-check">
+                          {checked ? <IconCheck size={16} color="#FFFFFF" /> : null}
+                        </div>
                         <div style={{ flex: 1 }}>
                           <div style={{ fontWeight: 900, fontSize: 15, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                             <span>{routine.title}</span>
@@ -905,7 +993,7 @@ export default function PatitasApp() {
                   <div style={{ fontWeight: 700, fontSize: 13, color: "var(--duo-wolf)" }}>
                     Estado:{" "}
                     {notifPermission === "granted"
-                      ? "Activadas ✅"
+                      ? "Activadas"
                       : notifPermission === "denied"
                       ? "Bloqueadas en el navegador"
                       : "Sin activar"}
@@ -914,15 +1002,16 @@ export default function PatitasApp() {
               </div>
               <div className="option-grid-2">
                 <button type="button" className="duo-btn duo-btn-green" onClick={requestNotifications}>
-                  🔔 Activar avisos
+                  <IconBell size={16} active={false} />
+                  <span>Activar avisos</span>
                 </button>
                 <button
                   type="button"
                   className="duo-btn duo-btn-outline"
                   onClick={() =>
                     sendLocalNotification(
-                      "🐾 ¡Oye! Revisa a Abi y Tobi",
-                      "¿Ya hicieron pipí o popó? Regístralo en 1 toque para mantener la racha de casa."
+                      "Oye, revisa a Abi y Tobi",
+                      "¿Ya hicieron pipí o popó? Regístralo para mantener la racha de casa."
                     )
                   }
                 >
@@ -932,13 +1021,18 @@ export default function PatitasApp() {
             </section>
 
             <section className="dog-card">
-              <div style={{ fontWeight: 900, fontSize: 16 }}>Personalizar perritos 🎨</div>
+              <div style={{ fontWeight: 900, fontSize: 16, display: "flex", alignItems: "center", gap: 8 }}>
+                <IconPalette size={18} />
+                <span>Personalizar perritos</span>
+              </div>
               <div className="option-grid-2">
                 <button type="button" className="duo-btn duo-btn-outline" onClick={() => setCustomizingDog("abi")}>
-                  🎨 Editar a Abi
+                  <IconPalette size={15} />
+                  <span>Editar a Abi</span>
                 </button>
                 <button type="button" className="duo-btn duo-btn-outline" onClick={() => setCustomizingDog("tobi")}>
-                  🎨 Editar a Tobi
+                  <IconPalette size={15} />
+                  <span>Editar a Tobi</span>
                 </button>
               </div>
             </section>
@@ -947,7 +1041,10 @@ export default function PatitasApp() {
               <div style={{ fontWeight: 900, fontSize: 16 }}>Umbrales de alerta en casa</div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 14 }}>💧 Alerta sin pipí</div>
+                  <div style={{ fontWeight: 800, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
+                    <IconPipi size={15} />
+                    <span>Alerta sin pipí</span>
+                  </div>
                   <div style={{ fontWeight: 700, fontSize: 12, color: "var(--duo-wolf)" }}>Se pone rojo después de estas horas</div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -958,7 +1055,10 @@ export default function PatitasApp() {
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 14 }}>💩 Alerta sin popó</div>
+                  <div style={{ fontWeight: 800, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
+                    <IconPopo size={15} />
+                    <span>Alerta sin popó</span>
+                  </div>
                   <div style={{ fontWeight: 700, fontSize: 12, color: "var(--duo-wolf)" }}>Se pone rojo después de estas horas</div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -970,13 +1070,14 @@ export default function PatitasApp() {
             </section>
 
             <section className="dog-card">
-              <div style={{ fontWeight: 900, fontSize: 16 }}>Compartir con tu casa 🏠</div>
+              <div style={{ fontWeight: 900, fontSize: 16 }}>Compartir con tu casa</div>
               <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "var(--duo-wolf)" }}>
                 Manda este link a tu mamá o a quien cuide a Abi y Tobi. En celular pueden tocar
                 &ldquo;Agregar a pantalla de inicio&rdquo; y queda como app nativa.
               </p>
               <button type="button" className="duo-btn duo-btn-blue duo-btn-full" onClick={shareHouseholdLink}>
-                📤 Compartir link de la app
+                <IconShare size={16} />
+                <span>Compartir link de la app</span>
               </button>
             </section>
           </>
@@ -985,19 +1086,19 @@ export default function PatitasApp() {
 
       <nav className="bottom-nav" aria-label="Navegación principal">
         <button type="button" className={`nav-tab ${tab === "inicio" ? "active" : ""}`} onClick={() => setTab("inicio")}>
-          <span className="nav-emoji">🏠</span>
+          <IconHome size={22} active={tab === "inicio"} />
           <span>Inicio</span>
         </button>
         <button type="button" className={`nav-tab ${tab === "historial" ? "active" : ""}`} onClick={() => setTab("historial")}>
-          <span className="nav-emoji">📋</span>
+          <IconHistory size={22} active={tab === "historial"} />
           <span>Historial</span>
         </button>
         <button type="button" className={`nav-tab ${tab === "rutinas" ? "active" : ""}`} onClick={() => setTab("rutinas")}>
-          <span className="nav-emoji">⭐</span>
+          <IconStar size={22} active={tab === "rutinas"} />
           <span>Rutinas</span>
         </button>
         <button type="button" className={`nav-tab ${tab === "avisos" ? "active" : ""}`} onClick={() => setTab("avisos")}>
-          <span className="nav-emoji">🔔</span>
+          <IconBell size={22} active={tab === "avisos"} />
           <span>Avisos</span>
         </button>
       </nav>
@@ -1017,47 +1118,150 @@ export default function PatitasApp() {
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <h3 className="modal-title">
-                {modalDog === "unknown" ? "🕵️ Hallazgo en casa" : `💩 Popó de ${modalDog === "abi" ? "Abi" : "Tobi"}`}
+              <h3 className="modal-title" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                {modalDog === "unknown" ? (
+                  <MysteryMascot size={26} />
+                ) : modalType === "pipi" ? (
+                  <IconPipi size={20} />
+                ) : modalType === "popo" ? (
+                  <IconPopo size={20} />
+                ) : (
+                  <IconComida size={20} />
+                )}
+                <span>{modalTitleText}</span>
               </h3>
-              <button type="button" className="icon-btn" onClick={() => setModalOpen(false)}>✕</button>
+              <button type="button" className="icon-btn" onClick={() => setModalOpen(false)} aria-label="Cerrar">
+                <IconClose size={16} />
+              </button>
             </div>
+
             {modalDog === "unknown" && (
               <div>
                 <div className="day-group-title">¿Qué encontraste?</div>
                 <div className="option-grid-2">
-                  <button type="button" className={`choice-tile ${modalType === "pipi" ? "selected" : ""}`} onClick={() => setModalType("pipi")}>💧 Pipí</button>
-                  <button type="button" className={`choice-tile ${modalType === "popo" ? "selected" : ""}`} onClick={() => setModalType("popo")}>💩 Popó</button>
+                  <button
+                    type="button"
+                    className={`choice-tile ${modalType === "pipi" ? "selected" : ""}`}
+                    onClick={() => setModalType("pipi")}
+                  >
+                    <IconPipi size={15} />
+                    <span>Pipí</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`choice-tile ${modalType === "popo" ? "selected" : ""}`}
+                    onClick={() => {
+                      setModalType("popo");
+                      setModalConsistency("normal");
+                    }}
+                  >
+                    <IconPopo size={15} />
+                    <span>Popó</span>
+                  </button>
                 </div>
               </div>
             )}
+
+            {/* Time Picker (default: current time) */}
+            <div>
+              <div className="day-group-title" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <IconClock size={14} />
+                <span>¿A qué hora fue?</span>
+              </div>
+              <div className="time-picker-box">
+                <input
+                  type="time"
+                  className="time-input"
+                  value={modalTime}
+                  onChange={(e) => setModalTime(e.target.value)}
+                  aria-label="Hora del registro"
+                />
+                <div className="time-quick-row">
+                  {(
+                    [
+                      [0, "Ahora"],
+                      [15, "-15 min"],
+                      [30, "-30 min"],
+                      [60, "-1 h"],
+                    ] as const
+                  ).map(([mins, label]) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      className="time-quick-btn"
+                      onClick={() => {
+                        setModalTime(getOffsetTimeHHMM(mins));
+                        if (mins === 0 && modalDog !== "unknown") setModalTiming("ahora");
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             {modalType === "popo" && (
               <div>
                 <div className="day-group-title">¿Cómo estuvo?</div>
                 <div className="option-grid">
                   {(
                     [
-                      ["normal", "✅ Normal"],
-                      ["blando", "🟡 Blando"],
-                      ["liquido", "🚨 Líquido"],
+                      ["normal", "Normal", "#58CC02"],
+                      ["blando", "Blando", "#FFC800"],
+                      ["liquido", "Líquido", "#FF4B4B"],
                     ] as const
-                  ).map(([val, label]) => (
-                    <button key={val} type="button" className={`choice-tile ${modalConsistency === val ? "selected" : ""}`} onClick={() => setModalConsistency(val)}>
-                      {label}
+                  ).map(([val, label, dotColor]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`choice-tile ${modalConsistency === val ? "selected" : ""}`}
+                      onClick={() => setModalConsistency(val)}
+                    >
+                      <IconDot color={dotColor} size={10} />
+                      <span>{label}</span>
                     </button>
                   ))}
                 </div>
               </div>
             )}
-            <div>
-              <div className="day-group-title">¿Cuándo fue?</div>
-              <div className="option-grid-2">
-                <button type="button" className={`choice-tile ${modalTiming === "ahora" ? "selected" : ""}`} onClick={() => setModalTiming("ahora")}>⚡ Ahorita mismo</button>
-                <button type="button" className={`choice-tile ${modalTiming === "encontrado" ? "selected" : ""}`} onClick={() => setModalTiming("encontrado")}>🕵️ Ya estaba ahí</button>
+
+            {modalType !== "comida" && (
+              <div>
+                <div className="day-group-title">¿Cómo se registró?</div>
+                <div className="option-grid-2">
+                  <button
+                    type="button"
+                    className={`choice-tile ${modalTiming === "ahora" ? "selected" : ""}`}
+                    onClick={() => setModalTiming("ahora")}
+                  >
+                    Lo vi en el momento
+                  </button>
+                  <button
+                    type="button"
+                    className={`choice-tile ${modalTiming === "encontrado" ? "selected" : ""}`}
+                    onClick={() => setModalTiming("encontrado")}
+                  >
+                    Ya estaba ahí
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
+
             <div>
               <div className="day-group-title">Nota rápida (opcional)</div>
+              <div className="time-quick-row" style={{ marginBottom: 8 }}>
+                {quickNoteChips.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    className={`time-quick-btn ${modalNotes === chip ? "active" : ""}`}
+                    onClick={() => setModalNotes(chip)}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
               <input
                 type="text"
                 className="duo-input"
@@ -1066,8 +1270,27 @@ export default function PatitasApp() {
                 onChange={(e) => setModalNotes(e.target.value)}
               />
             </div>
-            <button type="button" className="duo-btn duo-btn-green duo-btn-full" disabled={submitting} onClick={submitDetailModal}>
-              {submitting ? "Guardando..." : "Guardar registro ✓"}
+
+            <button
+              type="button"
+              className={`duo-btn duo-btn-full ${
+                modalType === "pipi"
+                  ? "duo-btn-blue"
+                  : modalType === "comida"
+                  ? "duo-btn-orange"
+                  : "duo-btn-green"
+              }`}
+              disabled={submitting}
+              onClick={submitDetailModal}
+            >
+              {submitting ? (
+                "Guardando..."
+              ) : (
+                <>
+                  <IconCheck size={16} color="#FFFFFF" />
+                  <span>Guardar registro</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -1087,8 +1310,14 @@ export default function PatitasApp() {
             </div>
             <div className="option-grid-2">
               {settings.family_members.map((member) => (
-                <button key={member} type="button" className={`choice-tile ${currentUser === member ? "selected" : ""}`} onClick={() => selectUser(member)}>
-                  👤 {member}
+                <button
+                  key={member}
+                  type="button"
+                  className={`choice-tile ${currentUser === member ? "selected" : ""}`}
+                  onClick={() => selectUser(member)}
+                >
+                  <IconUser size={15} />
+                  <span>{member}</span>
                 </button>
               ))}
             </div>
@@ -1135,12 +1364,12 @@ function LogCard({
   onClaim: (id: string, dog: "abi" | "tobi") => void;
   onDelete: (id: string) => void;
 }) {
-  const iconMap: Record<EventType, { emoji: string; bg: string; label: string }> = {
-    pipi: { emoji: "💧", bg: "#DDF4FF", label: "Pipí" },
-    popo: { emoji: "💩", bg: "#E7F9D2", label: "Popó" },
-    comida: { emoji: "🥣", bg: "#FFEED6", label: "Comida" },
-    agua: { emoji: "🥤", bg: "#DDF4FF", label: "Agua" },
-    cuidado: { emoji: "✨", bg: "#F3E5FF", label: "Cuidado" },
+  const iconMap: Record<EventType, { bg: string; label: string; icon: React.ReactNode }> = {
+    pipi: { bg: "#DDF4FF", label: "Pipí", icon: <IconPipi size={22} /> },
+    popo: { bg: "#E7F9D2", label: "Popó", icon: <IconPopo size={22} /> },
+    comida: { bg: "#FFEED6", label: "Comida", icon: <IconComida size={22} /> },
+    agua: { bg: "#DDF4FF", label: "Agua", icon: <IconPipi size={22} /> },
+    cuidado: { bg: "#F3E5FF", label: "Cuidado", icon: <IconSparkle size={22} /> },
   };
   const meta = iconMap[item.event_type] || iconMap.pipi;
   const dogName = item.dog_slug === "abi" ? "Abi" : item.dog_slug === "tobi" ? "Tobi" : "Sin dueño";
@@ -1148,7 +1377,7 @@ function LogCard({
   return (
     <div className="log-item">
       <div className="log-icon" style={{ background: meta.bg }}>
-        {item.dog_slug === "unknown" ? <MysteryMascot size={36} /> : meta.emoji}
+        {item.dog_slug === "unknown" ? <MysteryMascot size={36} /> : meta.icon}
       </div>
       <div className="log-body">
         <div className="log-title">
@@ -1163,8 +1392,8 @@ function LogCard({
         <div className="claim-row">
           {item.dog_slug === "unknown" && (
             <>
-              <button type="button" className="mini-btn abi" onClick={() => onClaim(item.id, "abi")}>¡Fue Abi!</button>
-              <button type="button" className="mini-btn tobi" onClick={() => onClaim(item.id, "tobi")}>¡Fue Tobi!</button>
+              <button type="button" className="mini-btn abi" onClick={() => onClaim(item.id, "abi")}>Fue Abi</button>
+              <button type="button" className="mini-btn tobi" onClick={() => onClaim(item.id, "tobi")}>Fue Tobi</button>
             </>
           )}
           <button type="button" className="mini-btn del" onClick={() => onDelete(item.id)}>Borrar</button>

@@ -508,3 +508,94 @@ button, input, textarea { font-family: inherit; }
   transform: translateY(2px);
   border-bottom-width: 2px;
 }
+
+
+/* === Time Picker & Flat SVG Icon Alignment === */
+.duo-actions-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.duo-actions-3 .duo-btn {
+  padding: 11px 6px;
+  font-size: 13px;
+  gap: 5px;
+}
+
+.duo-btn,
+.choice-tile,
+.edit-dog-btn,
+.elapsed-label,
+.tap-hint,
+.chip,
+.stat-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.elapsed-label {
+  justify-content: flex-start;
+}
+
+.time-picker-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #f7f7f7;
+  border: 2px solid #e5e5e5;
+  border-radius: 16px;
+  padding: 10px 12px;
+}
+
+.time-input {
+  width: 100%;
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 900;
+  color: #3c3c3c;
+  background: #ffffff;
+  border: 2px solid #e5e5e5;
+  border-radius: 12px;
+  padding: 8px 12px;
+  text-align: center;
+  outline: none;
+}
+
+.time-input:focus {
+  border-color: var(--duo-blue);
+}
+
+.time-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.time-quick-btn {
+  flex: 1;
+  min-width: 64px;
+  background: #ffffff;
+  border: 2px solid #e5e5e5;
+  border-bottom: 3px solid #d4d4d4;
+  border-radius: 12px;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  color: #4b4b4b;
+  cursor: pointer;
+}
+
+.time-quick-btn:active {
+  transform: translateY(1px);
+  border-bottom-width: 2px;
+}
+
+.time-quick-btn.active {
+  background: #ddf4ff;
+  border-color: var(--duo-blue);
+  color: var(--duo-blue-dark);
+}

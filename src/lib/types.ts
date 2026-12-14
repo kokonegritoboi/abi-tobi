@@ -6,6 +6,7 @@ export type TimingMode = "ahora" | "encontrado";
 export type BreedStyle = "chihuahua" | "pug" | "orejon" | "largo" | "esponjoso";
 export type CoatColor =
   | "fawn"
+  | "beige_pug"
   | "crema"
   | "apricot"
   | "chocolate"
@@ -51,7 +52,7 @@ export const DEFAULT_DOG_AVATARS: DogAvatarsMap = {
   },
   tobi: {
     breed: "pug",
-    coat: "fawn",
+    coat: "beige_pug",
     marking: "mascara",
     eyes: "serio",
     accessory: "ninguno",
@@ -63,7 +64,8 @@ export const COAT_PALETTES: Record<
   CoatColor,
   { label: string; main: string; dark: string; light: string; earInner: string; nose: string }
 > = {
-  fawn: { label: "Arena", main: "#F2C082", dark: "#D89F5E", light: "#FFF1D6", earInner: "#FFBEAB", nose: "#3E4348" },
+  fawn: { label: "Miel", main: "#E2A25A", dark: "#C4813C", light: "#FBE7CB", earInner: "#FFBCA8", nose: "#6B4335" },
+  beige_pug: { label: "Arena Pug", main: "#D6C2A8", dark: "#B59E82", light: "#F6EDE0", earInner: "#9B8676", nose: "#2C2624" },
   crema: { label: "Crema", main: "#FCE8C5", dark: "#E5C797", light: "#FFFFFF", earInner: "#FFC7B8", nose: "#4A433E" },
   apricot: { label: "Chabacano", main: "#F4A460", dark: "#D9823B", light: "#FFE6C7", earInner: "#FFB39E", nose: "#3A332E" },
   chocolate: { label: "Café", main: "#9A6340", dark: "#754629", light: "#E8C7A8", earInner: "#D9957E", nose: "#3A2216" },
@@ -75,7 +77,7 @@ export const COAT_PALETTES: Record<
 
 export const BREED_OPTIONS: { value: BreedStyle; label: string; desc: string }[] = [
   { value: "chihuahua", label: "Chihuahua", desc: "Orejas grandes y cabeza redonda" },
-  { value: "pug", label: "Pug", desc: "Cuadradito, arrugas y cola rizada" },
+  { value: "pug", label: "Pug", desc: "Redondito, máscara y cola rizada" },
   { value: "orejon", label: "Orejón", desc: "Orejas caídas tipo Beagle/Lab" },
   { value: "largo", label: "Esbelto", desc: "Cuerpo alto tipo Terrier/Salchicha" },
   { value: "esponjoso", label: "Esponjoso", desc: "Nubecita tipo Pomerania/Poodle" },
@@ -83,7 +85,7 @@ export const BREED_OPTIONS: { value: BreedStyle; label: string; desc: string }[]
 
 export const MARKING_OPTIONS: { value: MarkingStyle; label: string }[] = [
   { value: "solido", label: "Sólido" },
-  { value: "pecho_blanco", label: "Pecho blanco" },
+  { value: "pecho_blanco", label: "Pecho crema" },
   { value: "mascara", label: "Máscara oscura" },
   { value: "manchas", label: "Manchitas" },
   { value: "bicolor", label: "Cejas fuego" },
@@ -101,10 +103,10 @@ export const ACCESSORY_OPTIONS: { value: AccessoryStyle; label: string }[] = [
   { value: "collar_verde", label: "Pechera verde" },
   { value: "collar_azul", label: "Collar azul" },
   { value: "collar_rojo", label: "Collar rojo" },
-  { value: "sombrero", label: "Sombrero 🇲🇽" },
-  { value: "lentes", label: "Lentes 😎" },
-  { value: "mono", label: "Moño 🎀" },
-  { value: "bufanda", label: "Bufanda 🧣" },
+  { value: "sombrero", label: "Sombrero" },
+  { value: "lentes", label: "Lentes" },
+  { value: "mono", label: "Moño" },
+  { value: "bufanda", label: "Bufanda" },
 ];
 
 export const BARK_OPTIONS: { value: BarkStyle; label: string }[] = [
@@ -159,6 +161,7 @@ export const DOG_PROFILES = {
     name: "Abi",
     breed: "Chihuahua",
     portion: "60 g (3 comidas)",
+    portionShort: "60 g",
     accent: "#FFC800",
     accentDark: "#E5A400",
     softBg: "#FFF9E0",
@@ -169,6 +172,7 @@ export const DOG_PROFILES = {
     name: "Tobi",
     breed: "Pug",
     portion: "40 g (2 comidas)",
+    portionShort: "40 g",
     accent: "#FF9600",
     accentDark: "#CC7800",
     softBg: "#FFF3E0",
