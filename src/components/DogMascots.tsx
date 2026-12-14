@@ -270,12 +270,12 @@ export function DogAvatar({
             {/* Soft rounded paws */}
             <rect x="40" y="97" width="15" height="9" rx="4.5" fill={pal.dark} />
             <rect x="65" y="97" width="15" height="9" rx="4.5" fill={pal.dark} />
-            {/* Big rounded-leaf Chihuahua ears (capsule shapes, zero sharp tips) */}
+            {/* Signature pointed-leaf Chihuahua ears (flaring out smoothly like real Abi) */}
             <g className={barking ? "ears-perk" : ""}>
-              <rect x="19" y="14" width="22" height="36" rx="11" transform="rotate(-30 30 32)" fill={earDark} />
-              <rect x="24" y="20" width="12" height="24" rx="6" transform="rotate(-30 30 32)" fill={pal.earInner} />
-              <rect x="79" y="14" width="22" height="36" rx="11" transform="rotate(30 90 32)" fill={earDark} />
-              <rect x="84" y="20" width="12" height="24" rx="6" transform="rotate(30 90 32)" fill={pal.earInner} />
+              <path d="M31 48 C21 35 14 19 18 11 C22 7 35 16 49 34 Z" fill={earDark} />
+              <path d="M32 43 C25 33 21 22 23 17 C26 15 35 21 44 34 Q38 41 32 43 Z" fill={pal.earInner} />
+              <path d="M89 48 C99 35 106 19 102 11 C98 7 85 16 71 34 Z" fill={earDark} />
+              <path d="M88 43 C95 33 99 22 97 17 C94 15 85 21 76 34 Q82 41 88 43 Z" fill={pal.earInner} />
             </g>
             {/* Smooth apple-dome rounded head */}
             <rect x="27" y="32" width="66" height="52" rx="24" fill={isSick ? "#B5E655" : pal.main} />
