@@ -1,7 +1,12 @@
 export type DogSlug = "abi" | "tobi" | "unknown";
+export type RealDogSlug = "abi" | "tobi";
+export type TaskDogSlug = "abi" | "tobi" | "ambos";
 export type EventType = "pipi" | "popo" | "comida" | "agua" | "cuidado";
 export type Consistency = "normal" | "blando" | "liquido" | "accidente" | null;
 export type TimingMode = "ahora" | "encontrado";
+export type ActivityLevel = "baja" | "media" | "alta";
+export type LifeStage = "cachorro" | "joven" | "adulto" | "senior";
+export type TaskCategory = "higiene" | "pendiente" | "salud";
 
 export type BreedStyle = "chihuahua" | "pug" | "orejon" | "largo" | "esponjoso";
 export type CoatColor =
@@ -41,6 +46,22 @@ export interface DogAvatarsMap {
   tobi: DogAvatarConfig;
 }
 
+export interface DogBioProfile {
+  age_months: number;
+  weight_kg: number;
+  activity_level: ActivityLevel;
+  meals_per_day: number;
+  portion_grams: number;
+  target_meal_hours: number[];
+  breed_notes: string;
+  vet_notes: string;
+}
+
+export interface DogProfilesMap {
+  abi: DogBioProfile;
+  tobi: DogBioProfile;
+}
+
 export const DEFAULT_DOG_AVATARS: DogAvatarsMap = {
   abi: {
     breed: "chihuahua",
@@ -57,6 +78,33 @@ export const DEFAULT_DOG_AVATARS: DogAvatarsMap = {
     eyes: "serio",
     accessory: "ninguno",
     bark: "grave",
+  },
+};
+
+export const DEFAULT_DOG_PROFILES: DogProfilesMap = {
+  abi: {
+    age_months: 24,
+    weight_kg: 2.8,
+    activity_level: "media",
+    meals_per_day: 3,
+    portion_grams: 60,
+    target_meal_hours: [7.5, 17.5, 21.0],
+    breed_notes:
+      "Chihuahua: usar pechera (no collar) para cuidar la tráquea, abrigar si hace frío y evitar ayunos largos para prevenir hipoglucemia. Bolsa de 2 kg ($116) dura ~11 días (180 g/día).",
+    vet_notes:
+      "Vacunas y desparasitación pendientes de registrar en cartilla veterinaria. Propensa a acumular sarro: cuidado dental 3× semana.",
+  },
+  tobi: {
+    age_months: 24,
+    weight_kg: 8.0,
+    activity_level: "media",
+    meals_per_day: 2,
+    portion_grams: 40,
+    target_meal_hours: [7.5, 18.5],
+    breed_notes:
+      "Pug (braquicéfalo): porción estricta de 40 g × 2 (80 g/día), vigilar que no se coma lo de Abi. Paseos cortos en horario fresco siempre con pechera; limpiar y secar bien pliegues faciales.",
+    vet_notes:
+      "11 dic 2026: revisión veterinaria por ingestión de colilla de cigarro (~05:00) y popó líquido previo; resultado del veterinario: todo bien. Vacunas y desparasitación pendientes de registrar en cartilla.",
   },
 };
 
@@ -127,13 +175,19 @@ export interface PatitasLog {
   created_at: string;
 }
 
-export interface RoutineCheck {
+export interface PatitasTask {
   id: string;
-  dog_slug: "abi" | "tobi";
-  routine_key: string;
-  check_date: string;
-  completed_by: string;
-  completed_at: string;
+  dog_slug: TaskDogSlug;
+  title: string;
+  details: string | null;
+  category: TaskCategory;
+  recurrence_days: number | null;
+  due_date: string | null;
+  completed: boolean;
+  completed_at: string | null;
+  completed_by: string | null;
+  created_by: string;
+  created_at: string;
 }
 
 export interface PatitasSettings {
@@ -142,17 +196,8 @@ export interface PatitasSettings {
   popo_alert_hours: number;
   family_members: string[];
   dog_avatars?: DogAvatarsMap;
+  dog_profiles?: DogProfilesMap;
   updated_at: string;
-}
-
-export interface RoutineDefinition {
-  key: string;
-  dog: "abi" | "tobi";
-  title: string;
-  timeLabel: string;
-  detail: string;
-  badge: string;
-  category: "comida" | "cuidado";
 }
 
 export const DOG_PROFILES = {
@@ -160,97 +205,16 @@ export const DOG_PROFILES = {
     slug: "abi" as const,
     name: "Abi",
     breed: "Chihuahua",
-    portion: "60 g (3 comidas)",
-    portionShort: "60 g",
     accent: "#FFC800",
     accentDark: "#E5A400",
     softBg: "#FFF9E0",
-    tip: "Usa pechera (no collar) y abrígala si hace frío.",
   },
   tobi: {
     slug: "tobi" as const,
     name: "Tobi",
     breed: "Pug",
-    portion: "40 g (2 comidas)",
-    portionShort: "40 g",
     accent: "#FF9600",
     accentDark: "#CC7800",
     softBg: "#FFF3E0",
-    tip: "Porción medida y vigila que no se coma lo de Abi.",
   },
 };
-
-export const DAILY_ROUTINES: RoutineDefinition[] = [
-  {
-    key: "abi_desayuno",
-    dog: "abi",
-    title: "Desayuno de Abi",
-    timeLabel: "7:30 a.m.",
-    detail: "Porción medida de 60 g antes de salir.",
-    badge: "60 g",
-    category: "comida",
-  },
-  {
-    key: "abi_comida",
-    dog: "abi",
-    title: "Comida de tarde",
-    timeLabel: "5:30 p.m.",
-    detail: "Segunda toma de 60 g al volver.",
-    badge: "60 g",
-    category: "comida",
-  },
-  {
-    key: "abi_cena",
-    dog: "abi",
-    title: "Cena ligera de Abi",
-    timeLabel: "9:00 p.m.",
-    detail: "Tercera toma pequeña de 60 g (180 g/día).",
-    badge: "60 g",
-    category: "comida",
-  },
-  {
-    key: "abi_dental",
-    dog: "abi",
-    title: "Premio o cepillado dental",
-    timeLabel: "3× semana",
-    detail: "Previene sarro en chihuahuas.",
-    badge: "Salud",
-    category: "cuidado",
-  },
-  {
-    key: "tobi_desayuno",
-    dog: "tobi",
-    title: "Desayuno de Tobi",
-    timeLabel: "7:30 a.m.",
-    detail: "Porción medida de 40 g (evitar sobrepeso).",
-    badge: "40 g",
-    category: "comida",
-  },
-  {
-    key: "tobi_cena",
-    dog: "tobi",
-    title: "Cena de Tobi",
-    timeLabel: "6:30 p.m.",
-    detail: "Segunda toma fija de 40 g, sin sobras.",
-    badge: "40 g",
-    category: "comida",
-  },
-  {
-    key: "tobi_pliegues",
-    dog: "tobi",
-    title: "Limpieza de pliegues y ojos",
-    timeLabel: "Cada 1–2 días",
-    detail: "Paño húmedo y secar muy bien los pliegues.",
-    badge: "Higiene",
-    category: "cuidado",
-  },
-  {
-    key: "tobi_paseo",
-    dog: "tobi",
-    title: "Paseo corto en horario fresco",
-    timeLabel: "Mañana / tarde",
-    detail: "Evitar calor fuerte; siempre con pechera.",
-    badge: "Paseo",
-    category: "cuidado",
-  },
-];
