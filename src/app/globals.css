@@ -947,3 +947,107 @@ button, input, textarea { font-family: inherit; }
   justify-content: center;
   padding: 0 4px;
 }
+
+/* === Sleep Control & Web Push Styles === */
+.dog-sleep-row {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sleep-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #4F46E5;
+  background: #EEF2FF;
+  border: 1.5px solid #C7D2FE;
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.sleep-pill.active {
+  background: #4F46E5;
+  border-color: #4338CA;
+  color: #FFFFFF;
+}
+
+.duo-sleep-btn {
+  width: 100%;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: none;
+  background: #6366F1;
+  color: #FFFFFF;
+  font-weight: 900;
+  font-size: 13px;
+  box-shadow: 0 4px 0 #4338CA;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.duo-sleep-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #4338CA;
+}
+
+.duo-sleep-btn.sleeping {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 2px solid #F59E0B;
+  box-shadow: 0 4px 0 #D97706;
+}
+
+.duo-sleep-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.icon-btn.push-active {
+  background: #E8F8D8;
+  border-color: #58CC02;
+  color: #46A302;
+}
+
+.icon-btn.push-off {
+  position: relative;
+}
+
+.icon-btn.push-off::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #FF9600;
+  border: 1.5px solid #FFFFFF;
+}
+
+.push-panel {
+  margin: 0 16px 10px;
+  padding: 12px 14px;
+  background: #FFFFFF;
+  border: 2px solid var(--duo-swan, #E5E5E5);
+  border-radius: 18px;
+  box-shadow: 0 3px 0 var(--duo-swan, #E5E5E5);
+}
+
+.pill-poquito {
+  background: #E0F2FE;
+  color: #0369A1;
+}
+
+.pill-mucho {
+  background: #DBEAFE;
+  color: #1D4ED8;
+}

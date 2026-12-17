@@ -1,8 +1,8 @@
 export type DogSlug = "abi" | "tobi" | "unknown";
 export type RealDogSlug = "abi" | "tobi";
 export type TaskDogSlug = "abi" | "tobi" | "ambos";
-export type EventType = "pipi" | "popo" | "comida" | "agua" | "cuidado";
-export type Consistency = "normal" | "blando" | "liquido" | "accidente" | null;
+export type EventType = "pipi" | "popo" | "comida" | "agua" | "cuidado" | "sueno_inicio" | "sueno_fin";
+export type Consistency = "normal" | "blando" | "liquido" | "accidente" | "poquito" | "mucho" | null;
 export type TimingMode = "ahora" | "encontrado";
 export type ActivityLevel = "baja" | "media" | "alta";
 export type LifeStage = "cachorro" | "joven" | "adulto" | "senior";

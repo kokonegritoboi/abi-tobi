@@ -31,6 +31,7 @@ import {
 import { DogAvatar, MascotMood } from "@/components/DogMascots";
 import DogCustomizerModal from "@/components/DogCustomizerModal";
 import {
+  IconBell,
   IconCheck,
   IconClock,
   IconClose,
@@ -38,6 +39,8 @@ import {
   IconComidaLight,
   IconHistory,
   IconHome,
+  IconMoon,
+  IconMoonLight,
   IconPalette,
   IconPaw,
   IconPipi,
@@ -49,6 +52,7 @@ import {
   IconSoundOff,
   IconSoundOn,
   IconSparkle,
+  IconSun,
   IconUser,
 } from "@/components/DuoIcons";
 import {
@@ -59,6 +63,17 @@ import {
 } from "@/lib/sound";
 
 type TabKey = "inicio" | "historial" | "pendientes" | "perfiles";
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 const MX_TZ = "America/Mexico_City";
 
@@ -232,7 +247,14 @@ export default function PatitasApp() {
 
   // History filters
   const [filterDog, setFilterDog] = useState<"all" | DogSlug>("all");
-  const [filterType, setFilterType] = useState<"all" | EventType>("all");
+  const [filterType, setFilterType] = useState<"all" | "pipi" | "popo" | "comida" | "sueno">("all");
+  const [showPushPanel, setShowPushPanel] = useState(false);
+  const [pushSupported, setPushSupported] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | "unsupported">("default");
+  const [pushBusy, setPushBusy] = useState(false);
+  const [sleepBusyDog, setSleepBusyDog] = useState<RealDogSlug | null>(null);
 
   // Pendientes state
   const [taskFilterCat, setTaskFilterCat] = useState<"all" | TaskCategory>("all");
@@ -395,6 +417,8 @@ export default function PatitasApp() {
       const dogName = DOG_PROFILES[dog].name;
       [report.pipi, report.popo, report.comida].forEach((pred) => {
         let score = pred.probabilityNow;
+        if (report.sleep.isSleeping && pred.eventType !== "comida") score -= 45;
+        if (pred.postWakeActive) score += 28;
         if (pred.gastrocolicActive) score += 25;
         if (pred.status === "urgente") score += 20;
         else if (pred.status === "pronto") score += 8;
@@ -489,7 +513,7 @@ export default function PatitasApp() {
   const openLogModal = (dog: DogSlug, type: EventType) => {
     setModalDog(dog);
     setModalType(type);
-    setModalConsistency(type === "popo" ? "normal" : null);
+    setModalConsistency(type === "popo" || type === "pipi" ? "normal" : null);
     setModalTiming(dog === "unknown" ? "encontrado" : "ahora");
     setModalTime(getCurrentTimeHHMM());
     setModalNotes("");
@@ -502,10 +526,28 @@ export default function PatitasApp() {
     setSubmitting(true);
     try {
       const occurredAt = buildIsoFromTimeHHMM(modalTime);
+      // Auto-close active sleep session if logging an awake event (pipi/popo/comida)
+      if (
+        (modalDog === "abi" || modalDog === "tobi") &&
+        (modalType === "pipi" || modalType === "popo" || modalType === "comida") &&
+        predictions[modalDog].sleep.isSleeping
+      ) {
+        const wakeIso = new Date(new Date(occurredAt).getTime() - 30000).toISOString();
+        await supabase.from("patitas_logs").insert({
+          dog_slug: modalDog,
+          event_type: "sueno_fin",
+          consistency: null,
+          timing_mode: "ahora",
+          logged_by: currentUser,
+          notes: "Despertó (auto)",
+          occurred_at: wakeIso,
+        });
+      }
       const payload = {
         dog_slug: modalDog,
         event_type: modalType,
-        consistency: modalType === "popo" ? modalConsistency : null,
+        consistency:
+          modalType === "popo" || modalType === "pipi" ? modalConsistency : null,
         timing_mode: modalTiming,
         logged_by: currentUser,
         notes: modalNotes.trim() || null,
@@ -704,11 +746,169 @@ export default function PatitasApp() {
     if (next) playSoftAlert(true);
   };
 
+  // Register Service Worker and check real Web Push subscription status
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const supported =
+      "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    setPushSupported(supported);
+    if (!supported) {
+      setPushPermission("unsupported");
+      return;
+    }
+    setPushPermission(Notification.permission);
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        if (sub) {
+          setPushSubscribed(true);
+          setPushEndpoint(sub.endpoint);
+        }
+      })
+      .catch((err) => console.error("SW register error:", err));
+  }, []);
+
+  const enablePushNotifications = async () => {
+    if (!pushSupported || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const permission = await Notification.requestPermission();
+      setPushPermission(permission);
+      if (permission !== "granted") {
+        showToast("Permiso bloqueado: activa notificaciones en ajustes del navegador");
+        return;
+      }
+      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!vapidKey) {
+        showToast("Falta clave VAPID en el servidor");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const keyBytes = urlBase64ToUint8Array(vapidKey);
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes.buffer as ArrayBuffer,
+        });
+      }
+      const res = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subscription: sub.toJSON(),
+          memberName: currentUser,
+          userAgent: navigator.userAgent,
+        }),
+      });
+      if (!res.ok) throw new Error("No se pudo guardar la suscripción");
+      setPushSubscribed(true);
+      setPushEndpoint(sub.endpoint);
+      playSuccessChime(soundEnabled);
+      showToast("Notificaciones reales activadas en este teléfono");
+    } catch (err) {
+      console.error(err);
+      showToast("No se pudieron activar las notificaciones");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const disablePushNotifications = async () => {
+    if (!pushSupported || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      const endpointToRemove = sub?.endpoint || pushEndpoint;
+      if (sub) await sub.unsubscribe();
+      if (endpointToRemove) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: endpointToRemove }),
+        });
+      }
+      setPushSubscribed(false);
+      setPushEndpoint(null);
+      showToast("Alertas desactivadas en este dispositivo");
+    } catch (err) {
+      console.error(err);
+      showToast("Error al desactivar alertas");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const sendTestPush = async () => {
+    if (!pushSubscribed || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const res = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: pushEndpoint }),
+      });
+      if (!res.ok) throw new Error("Error enviando prueba");
+      showToast("Alerta de prueba enviada al teléfono");
+    } catch (err) {
+      console.error(err);
+      showToast("No se pudo enviar la prueba");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const toggleSleep = async (dog: RealDogSlug) => {
+    if (!isSupabaseConfigured || sleepBusyDog) return;
+    setSleepBusyDog(dog);
+    try {
+      const report = predictions[dog];
+      const currentlySleeping = report.sleep.isSleeping;
+      const eventType: EventType = currentlySleeping ? "sueno_fin" : "sueno_inicio";
+      const { error } = await supabase.from("patitas_logs").insert({
+        dog_slug: dog,
+        event_type: eventType,
+        consistency: null,
+        timing_mode: "ahora",
+        logged_by: currentUser,
+        notes: currentlySleeping
+          ? `Durmió ~${report.sleep.sleepingMinutes} min`
+          : null,
+        occurred_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+      playSuccessChime(soundEnabled);
+      const dogName = DOG_PROFILES[dog].name;
+      if (currentlySleeping) {
+        const mins = report.sleep.sleepingMinutes;
+        showToast(
+          mins >= 25
+            ? `${dogName} despertó (${mins} min) · Ventana de pipí en ~10 min`
+            : `${dogName} despertó (${mins} min)`
+        );
+      } else {
+        showToast(`${dogName} durmiendo · Alertas de baño pausadas`);
+      }
+      fetchAll();
+    } catch (err) {
+      console.error(err);
+      showToast("Error al registrar sueño");
+    } finally {
+      setSleepBusyDog(null);
+    }
+  };
+
   // Filtered history grouped by day
   const groupedLogs = useMemo(() => {
     const filtered = logs.filter((l) => {
       if (filterDog !== "all" && l.dog_slug !== filterDog) return false;
-      if (filterType !== "all" && l.event_type !== filterType) return false;
+      if (filterType === "sueno") {
+        if (l.event_type !== "sueno_inicio" && l.event_type !== "sueno_fin") return false;
+      } else if (filterType !== "all" && l.event_type !== filterType) {
+        return false;
+      }
       return true;
     });
     const map = new Map<string, PatitasLog[]>();
@@ -763,7 +963,7 @@ export default function PatitasApp() {
           <span className="pred-chip-label">{label}</span>
         </div>
         <div className="pred-chip-time">
-          {pred.gastrocolicActive ? "Ventana activa" : formatCountdown(pred.minutesUntil)}
+          {pred.postWakeActive ? "Al despertar" : pred.gastrocolicActive ? "Ventana activa" : formatCountdown(pred.minutesUntil)}
         </div>
         <div className="pred-chip-sub">~{formatTime(pred.nextAtMs)}</div>
         <div className="pred-prob-track">
@@ -806,6 +1006,15 @@ export default function PatitasApp() {
           </button>
           <button
             type="button"
+            className={`icon-btn ${pushSubscribed ? "push-active" : "push-off"}`}
+            onClick={() => setShowPushPanel((v) => !v)}
+            aria-label="Notificaciones al teléfono"
+            title={pushSubscribed ? "Alertas activas en este teléfono" : "Activar alertas al teléfono"}
+          >
+            <IconBell size={18} />
+          </button>
+          <button
+            type="button"
             className="icon-btn"
             onClick={toggleSound}
             aria-label={soundEnabled ? "Silenciar" : "Activar sonido"}
@@ -814,6 +1023,69 @@ export default function PatitasApp() {
           </button>
         </div>
       </header>
+
+      {showPushPanel && (
+        <div className="push-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div>
+              <div style={{ fontWeight: 900, fontSize: 14 }}>
+                Alertas al teléfono {pushSubscribed ? "· Activas" : "· Inactivas"}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--duo-wolf)", fontWeight: 700, marginTop: 2 }}>
+                Pipí: 10 min antes y al despertar · Popó: post-comida y 15 min antes · Comida: 15 min antes. Silencio al dormir y 11:30 p.m.–6:30 a.m.
+              </div>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setShowPushPanel(false)}
+              aria-label="Cerrar panel de alertas"
+            >
+              <IconClose size={16} />
+            </button>
+          </div>
+          {!pushSupported ? (
+            <div style={{ fontSize: 12, color: "#D97706", fontWeight: 800, marginTop: 8 }}>
+              En iPhone/iOS instala la app en pantalla de inicio (Compartir → Agregar a inicio) para habilitar notificaciones push.
+            </div>
+          ) : pushPermission === "denied" ? (
+            <div style={{ fontSize: 12, color: "#DC2626", fontWeight: 800, marginTop: 8 }}>
+              Notificaciones bloqueadas en el navegador. Habilítalas en la configuración del sitio y vuelve a tocar aquí.
+            </div>
+          ) : pushSubscribed ? (
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <button
+                type="button"
+                className="duo-btn duo-btn-green"
+                style={{ flex: 1, padding: "9px 12px", fontSize: 13 }}
+                onClick={sendTestPush}
+                disabled={pushBusy}
+              >
+                {pushBusy ? "Enviando..." : "Probar alerta ahora"}
+              </button>
+              <button
+                type="button"
+                className="duo-btn duo-btn-outline"
+                style={{ padding: "9px 12px", fontSize: 13 }}
+                onClick={disablePushNotifications}
+                disabled={pushBusy}
+              >
+                Desactivar
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="duo-btn duo-btn-blue duo-btn-full"
+              style={{ marginTop: 10, padding: "10px 14px", fontSize: 13 }}
+              onClick={enablePushNotifications}
+              disabled={pushBusy}
+            >
+              {pushBusy ? "Activando..." : "Activar notificaciones reales en este teléfono"}
+            </button>
+          )}
+        </div>
+      )}
 
       {showUserPicker && (
         <div className="user-picker-bar">
@@ -864,7 +1136,9 @@ export default function PatitasApp() {
                         EXPERTO CANINO · IA {radarAlert.pred.confidence}%
                       </span>
                       <span className="ai-radar-eta">
-                        {radarAlert.pred.gastrocolicActive
+                        {radarAlert.pred.postWakeActive
+                          ? "Ventana post-sueño"
+                          : radarAlert.pred.gastrocolicActive
                           ? "Ventana post-comida"
                           : formatCountdown(radarAlert.pred.minutesUntil)}
                       </span>
@@ -925,6 +1199,19 @@ export default function PatitasApp() {
                               Últ. pipí: {formatElapsedShort(report.pipi.lastAtIso, nowMs)} · popó:{" "}
                               {formatElapsedShort(report.popo.lastAtIso, nowMs)}
                             </div>
+                            <div className="dog-sleep-row">
+                              {report.sleep.isSleeping ? (
+                                <span className="sleep-pill active">
+                                  <IconMoon size={13} />
+                                  Durmiendo hace {report.sleep.sleepingMinutes} min
+                                </span>
+                              ) : (
+                                <span className="sleep-pill">
+                                  <IconMoon size={13} />
+                                  Sueño hoy: {report.sleep.sleepTodayHours} h
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -950,12 +1237,16 @@ export default function PatitasApp() {
                           )}
                         </div>
 
-                        {/* Health or Gastrocolic Micro-Alert */}
-                        {(report.popo.gastrocolicActive || report.popo.healthAlert) && (
+                        {/* Post-Wake, Health, or Gastrocolic Micro-Alert */}
+                        {(report.pipi.postWakeActive ||
+                          report.popo.gastrocolicActive ||
+                          report.popo.healthAlert) && (
                           <div className="dog-inline-alert">
                             <IconSparkle size={14} />
                             <span>
-                              {report.popo.healthAlert || report.popo.reason}
+                              {report.pipi.postWakeActive
+                                ? report.pipi.reason
+                                : report.popo.healthAlert || report.popo.reason}
                             </span>
                           </div>
                         )}
@@ -987,6 +1278,32 @@ export default function PatitasApp() {
                             <span>Comida</span>
                           </button>
                         </div>
+
+                        {/* 1-tap Sleep / Wake Control */}
+                        <button
+                          type="button"
+                          className={`duo-sleep-btn ${report.sleep.isSleeping ? "sleeping" : ""}`}
+                          onClick={() => toggleSleep(slug)}
+                          disabled={sleepBusyDog === slug}
+                        >
+                          {report.sleep.isSleeping ? (
+                            <>
+                              <IconSun size={17} />
+                              <span>
+                                {sleepBusyDog === slug
+                                  ? "Registrando..."
+                                  : `Despertó (durmió ${report.sleep.sleepingMinutes} min)`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <IconMoonLight size={16} />
+                              <span>
+                                {sleepBusyDog === slug ? "Registrando..." : "Se durmió (control de sueño)"}
+                              </span>
+                            </>
+                          )}
+                        </button>
                       </section>
                     );
                   })}
@@ -1056,7 +1373,7 @@ export default function PatitasApp() {
                 </div>
 
                 <div className="chip-row">
-                  {(["all", "pipi", "popo", "comida"] as const).map((t) => (
+                  {(["all", "pipi", "popo", "comida", "sueno"] as const).map((t) => (
                     <button
                       key={t}
                       type="button"
@@ -1069,7 +1386,9 @@ export default function PatitasApp() {
                         ? "Pipí"
                         : t === "popo"
                         ? "Popó"
-                        : "Comida"}
+                        : t === "comida"
+                        ? "Comida"
+                        : "Sueño"}
                     </button>
                   ))}
                 </div>
@@ -1094,6 +1413,10 @@ export default function PatitasApp() {
                             ? "Popó"
                             : l.event_type === "comida"
                             ? "Comida"
+                            : l.event_type === "sueno_inicio"
+                            ? "Se durmió"
+                            : l.event_type === "sueno_fin"
+                            ? "Despertó"
                             : l.event_type;
                         return (
                           <div key={l.id} className="log-item">
@@ -1102,6 +1425,10 @@ export default function PatitasApp() {
                                 <IconPipi size={22} />
                               ) : l.event_type === "popo" ? (
                                 <IconPopo size={22} />
+                              ) : l.event_type === "sueno_inicio" ? (
+                                <IconMoon size={22} />
+                              ) : l.event_type === "sueno_fin" ? (
+                                <IconSun size={22} />
                               ) : (
                                 <IconComida size={22} />
                               )}
@@ -1865,6 +2192,26 @@ export default function PatitasApp() {
                 ))}
               </div>
             </div>
+
+            {modalType === "pipi" && (
+              <div style={{ marginTop: 12 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "var(--duo-wolf)", marginBottom: 6 }}>
+                  Cantidad (ayuda a la IA si hace poquito varias veces)
+                </div>
+                <div className="option-grid">
+                  {(["poquito", "normal", "mucho"] as const).map((vol) => (
+                    <button
+                      key={vol}
+                      type="button"
+                      className={`choice-tile ${modalConsistency === vol ? "selected" : ""}`}
+                      onClick={() => setModalConsistency(vol)}
+                    >
+                      {vol === "poquito" ? "Poquito" : vol === "normal" ? "Normal" : "Mucho"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {modalType === "popo" && (
               <div style={{ marginTop: 12 }}>

@@ -309,3 +309,47 @@ export function IconSparkle({ size = 18 }: IconProps) {
     </svg>
   );
 }
+
+export function IconMoon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z"
+        fill="#6366F1"
+        stroke="#4338CA"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <circle cx="17" cy="6" r="1.2" fill="#A5B4FC" />
+      <circle cx="20" cy="9" r="0.9" fill="#C7D2FE" />
+    </svg>
+  );
+}
+
+export function IconMoonLight({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z"
+        fill="#FFFFFF"
+        stroke="rgba(255,255,255,0.9)"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function IconSun({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="4.5" fill="#FFC800" stroke="#E5A400" strokeWidth="1.8" />
+      <path
+        d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"
+        stroke="#E5A400"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}

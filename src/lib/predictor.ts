@@ -8,6 +8,16 @@ import {
 
 export type PredictionStatus = "ok" | "pronto" | "urgente";
 
+export interface SleepSummary {
+  isSleeping: boolean;
+  sleepingSinceIso: string | null;
+  sleepingMinutes: number;
+  sleepTodayHours: number;
+  lastWakeAtMs: number | null;
+  lastSleepDurationMin: number | null;
+  postWakeReflexActive: boolean;
+}
+
 export interface EventPrediction {
   eventType: "pipi" | "popo" | "comida";
   status: PredictionStatus;
@@ -25,6 +35,9 @@ export interface EventPrediction {
   lastAtIso: string | null;
   reason: string;
   gastrocolicActive?: boolean;
+  postWakeActive?: boolean;
+  smallVoidPattern?: boolean;
+  sessionsLast24h?: number;
   healthAlert?: string | null;
 }
 
@@ -43,6 +56,7 @@ export interface DogPredictionReport {
   confidenceStage: "Calibrando" | "Aprendiendo patrones" | "Experto";
   observedDays: number;
   totalSamples: number;
+  sleep: SleepSummary;
   pipi: EventPrediction;
   popo: EventPrediction;
   comida: EventPrediction;
@@ -50,13 +64,32 @@ export interface DogPredictionReport {
   breedTips: string[];
 }
 
+interface SleepSession {
+  startMs: number;
+  endMs: number;
+  ongoing: boolean;
+  startIso: string;
+}
+
+interface PipiSession {
+  startMs: number;
+  endMs: number;
+  count: number;
+  hasPoquito: boolean;
+  allPoquito: boolean;
+  lastConsistency: PatitasLog["consistency"];
+  lastIso: string;
+}
+
 const MX_TZ = "America/Mexico_City";
+const CLUSTER_WINDOW_MS = 20 * 60000; // 20 min: agrupamiento de micciones pequeñas / marcaje
+const MAX_AUTO_SLEEP_MS = 14 * 3600000; // 14 h max seguridad si olvidan marcar "Despertó"
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-function getMxHourFloat(ms: number): number {
+export function getMxHourFloat(ms: number): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: MX_TZ,
     hour12: false,
@@ -79,6 +112,11 @@ function getMxDateKey(ms: number): string {
   const m = parts.find((p) => p.type === "month")?.value ?? "01";
   const d = parts.find((p) => p.type === "day")?.value ?? "01";
   return `${y}-${m}-${d}`;
+}
+
+function getMxStartOfDayMs(nowMs: number): number {
+  const key = getMxDateKey(nowMs);
+  return new Date(`${key}T00:00:00-06:00`).getTime();
 }
 
 export function formatHourFloat(hourFloat: number): string {
@@ -115,12 +153,6 @@ interface PhysiologyPriors {
   ageAdvice: string;
 }
 
-/**
- * Canine veterinary physiology baseline incorporating:
- * - Age (months) & life stage (puppy bladder rule: ~age_months + 1h, senior reduced holding capacity)
- * - Breed specifics (Chihuahua small bladder & hypoglycemia risk vs Pug brachycephalic weight/metabolism)
- * - Body weight & activity level
- */
 function getPhysiologyPriors(
   dog: RealDogSlug,
   profile: DogBioProfile
@@ -137,9 +169,7 @@ function getPhysiologyPriors(
   let recommendedMeals = isChihuahua ? 3 : 2;
   let ageAdvice = "";
 
-  // 1. Age factor (primary physiological modifier)
   if (age < 12) {
-    // Veterinary puppy rule: bladder control ≈ age_months + 1h (capped for small breeds)
     const puppyBladder = clamp(age + 0.8, 1.8, isChihuahua ? 4.0 : 4.8);
     pipiBase = puppyBladder;
     popoBase = clamp(4.5 + age * 0.45, 5.0, 9.5);
@@ -153,7 +183,6 @@ function getPhysiologyPriors(
     gastroDelay = 25;
     ageAdvice = `Etapa joven (${formatAgeLabel(age)}): metabolismo activo, tolera salidas cada ~${pipiBase.toFixed(1)} h despierto.`;
   } else if (age >= 84) {
-    // Senior dogs (7+ years): shorter bladder holding capacity, slightly slower GI transit
     pipiBase *= 0.78;
     popoBase *= 1.1;
     gastroDelay = 35;
@@ -167,14 +196,12 @@ function getPhysiologyPriors(
     }.`;
   }
 
-  // 2. Weight modifier (tiny dogs < 3.5 kg have proportionally smaller bladders)
   if (weight < 3.5) {
     pipiBase *= 0.92;
   } else if (weight > 9.5) {
     pipiBase *= 1.06;
   }
 
-  // 3. Activity modifier (more active = more water intake & faster gut motility)
   if (activity === "alta") {
     pipiBase *= 0.88;
     popoBase *= 0.9;
@@ -193,7 +220,116 @@ function getPhysiologyPriors(
   };
 }
 
-/** Exponentially recency-weighted median of numeric intervals */
+function deriveSleepSessions(dogLogs: PatitasLog[], nowMs: number): SleepSession[] {
+  const sessions: SleepSession[] = [];
+  let openStartMs: number | null = null;
+  let openStartIso: string | null = null;
+
+  for (const log of dogLogs) {
+    const ts = new Date(log.occurred_at).getTime();
+    if (log.event_type === "sueno_inicio") {
+      if (openStartMs !== null && ts > openStartMs) {
+        sessions.push({
+          startMs: openStartMs,
+          endMs: Math.min(ts, openStartMs + MAX_AUTO_SLEEP_MS),
+          ongoing: false,
+          startIso: openStartIso!,
+        });
+      }
+      openStartMs = ts;
+      openStartIso = log.occurred_at;
+    } else if (log.event_type === "sueno_fin") {
+      if (openStartMs !== null && ts >= openStartMs) {
+        sessions.push({
+          startMs: openStartMs,
+          endMs: Math.min(ts, openStartMs + MAX_AUTO_SLEEP_MS),
+          ongoing: false,
+          startIso: openStartIso!,
+        });
+        openStartMs = null;
+        openStartIso = null;
+      }
+    } else if (
+      openStartMs !== null &&
+      ts > openStartMs + 60000 &&
+      (log.event_type === "pipi" ||
+        log.event_type === "popo" ||
+        log.event_type === "comida" ||
+        log.event_type === "agua")
+    ) {
+      // Any awake bathroom/meal log implicitly ends an open sleep session
+      sessions.push({
+        startMs: openStartMs,
+        endMs: Math.min(ts, openStartMs + MAX_AUTO_SLEEP_MS),
+        ongoing: false,
+        startIso: openStartIso!,
+      });
+      openStartMs = null;
+      openStartIso = null;
+    }
+  }
+
+  if (openStartMs !== null && openStartIso !== null) {
+    const elapsed = nowMs - openStartMs;
+    if (elapsed >= 0 && elapsed <= MAX_AUTO_SLEEP_MS) {
+      sessions.push({
+        startMs: openStartMs,
+        endMs: nowMs,
+        ongoing: true,
+        startIso: openStartIso,
+      });
+    } else if (elapsed > MAX_AUTO_SLEEP_MS) {
+      sessions.push({
+        startMs: openStartMs,
+        endMs: openStartMs + MAX_AUTO_SLEEP_MS,
+        ongoing: false,
+        startIso: openStartIso,
+      });
+    }
+  }
+
+  return sessions;
+}
+
+function getSleepOverlapMs(sessions: SleepSession[], startMs: number, endMs: number): number {
+  let overlap = 0;
+  for (const s of sessions) {
+    const lo = Math.max(startMs, s.startMs);
+    const hi = Math.min(endMs, s.endMs);
+    if (hi > lo) overlap += hi - lo;
+  }
+  return overlap;
+}
+
+/** Cluster pipi logs within 20 min into single voiding sessions */
+function clusterPipiLogs(pipiLogs: PatitasLog[]): PipiSession[] {
+  const sessions: PipiSession[] = [];
+  for (const log of pipiLogs) {
+    const ts = new Date(log.occurred_at).getTime();
+    const isPoquito = log.consistency === "poquito";
+    const prev = sessions[sessions.length - 1];
+    if (prev && ts - prev.endMs <= CLUSTER_WINDOW_MS) {
+      prev.endMs = ts;
+      prev.count += 1;
+      prev.hasPoquito = prev.hasPoquito || isPoquito;
+      prev.allPoquito = prev.allPoquito && isPoquito;
+      prev.lastConsistency = log.consistency;
+      prev.lastIso = log.occurred_at;
+    } else {
+      sessions.push({
+        startMs: ts,
+        endMs: ts,
+        count: 1,
+        hasPoquito: isPoquito,
+        allPoquito: isPoquito,
+        lastConsistency: log.consistency,
+        lastIso: log.occurred_at,
+      });
+    }
+  }
+  return sessions;
+}
+
 function weightedMedian(values: { value: number; weight: number }[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a.value - b.value);
@@ -210,7 +346,8 @@ function computeIntervalStats(
   timestampsMs: number[],
   minHours: number,
   maxHours: number,
-  nowMs: number
+  nowMs: number,
+  sleepSessions: SleepSession[] = []
 ): { medianHours: number | null; count: number; cv: number | null } {
   if (timestampsMs.length < 2) {
     return { medianHours: null, count: 0, cv: null };
@@ -219,9 +356,14 @@ function computeIntervalStats(
   const intervals: { value: number; weight: number }[] = [];
 
   for (let i = 1; i < sorted.length; i++) {
-    const diffH = (sorted[i] - sorted[i - 1]) / 3600000;
+    const rawDiffMs = sorted[i] - sorted[i - 1];
+    const sleepOverlapMs =
+      sleepSessions.length > 0 ? getSleepOverlapMs(sleepSessions, sorted[i - 1], sorted[i]) : 0;
+    // Subtract 65% of logged sleep time to isolate awake holding intervals
+    const awakeEffectiveMs = Math.max(0, rawDiffMs - sleepOverlapMs * 0.65);
+    const diffH = awakeEffectiveMs / 3600000;
+
     if (diffH >= minHours && diffH <= maxHours) {
-      // Recency decay: half-life ~10 days
       const ageDays = Math.max(0, (nowMs - sorted[i]) / 86400000);
       const weight = Math.exp(-ageDays / 10);
       intervals.push({ value: diffH, weight });
@@ -255,18 +397,12 @@ function detectPeakHours(timestampsMs: number[], topN = 3): number[] {
     .map(([h]) => h);
 }
 
-/**
- * Transparent confidence score (0..95):
- * - 50% sample volume (saturates ~18 events)
- * - 25% distinct days observed (saturates at 7+ days)
- * - 25% pattern stability (lower CV = higher confidence)
- */
 function computeConfidence(
   sampleCount: number,
   observedDays: number,
   cv: number | null
 ): number {
-  if (sampleCount === 0) return 15; // Physiological baseline only
+  if (sampleCount === 0) return 15;
   const sampleScore = 50 * (1 - Math.exp(-sampleCount / 7.5));
   const daysScore = 25 * Math.min(1, observedDays / 7);
   let stabilityScore = 10;
@@ -296,45 +432,137 @@ export function computeDogPrediction(
   const popoLogs = dogLogs.filter((l) => l.event_type === "popo");
   const comidaLogs = dogLogs.filter((l) => l.event_type === "comida");
 
-  const pipiTs = pipiLogs.map((l) => new Date(l.occurred_at).getTime());
+  // --- 0. SLEEP ANALYSIS ---
+  const sleepSessions = deriveSleepSessions(dogLogs, nowMs);
+  const activeSleep = sleepSessions.find((s) => s.ongoing) || null;
+  const closedSleeps = sleepSessions.filter((s) => !s.ongoing && s.endMs - s.startMs >= 5 * 60000);
+  const lastClosedSleep = closedSleeps.length > 0 ? closedSleeps[closedSleeps.length - 1] : null;
+
+  const todayStartMs = getMxStartOfDayMs(nowMs);
+  const sleepTodayMs = getSleepOverlapMs(sleepSessions, todayStartMs, nowMs);
+  const sleepTodayHours = Number((sleepTodayMs / 3600000).toFixed(1));
+
+  const pipiSessions = clusterPipiLogs(pipiLogs);
+  const pipiSessionTs = pipiSessions.map((s) => s.endMs);
+  const pipiRawTs = pipiLogs.map((l) => new Date(l.occurred_at).getTime());
   const popoTs = popoLogs.map((l) => new Date(l.occurred_at).getTime());
   const comidaTs = comidaLogs.map((l) => new Date(l.occurred_at).getTime());
+
+  const lastPipiSession = pipiSessions.length > 0 ? pipiSessions[pipiSessions.length - 1] : null;
+  const lastPipiMs = lastPipiSession ? lastPipiSession.endMs : null;
+
+  const isSleeping = activeSleep !== null;
+  const sleepingMinutes = activeSleep
+    ? Math.max(1, Math.round((nowMs - activeSleep.startMs) / 60000))
+    : 0;
+  const lastWakeAtMs = lastClosedSleep ? lastClosedSleep.endMs : null;
+  const lastSleepDurationMin = lastClosedSleep
+    ? Math.round((lastClosedSleep.endMs - lastClosedSleep.startMs) / 60000)
+    : null;
+
+  // Post-wake bladder reflex: woke up <= 35 min ago after >= 25 min sleep, no pipi since waking, and >= 45 min since last pipi
+  const postWakeReflexActive =
+    !isSleeping &&
+    lastWakeAtMs !== null &&
+    lastSleepDurationMin !== null &&
+    lastSleepDurationMin >= 25 &&
+    nowMs - lastWakeAtMs >= 0 &&
+    nowMs - lastWakeAtMs <= 35 * 60000 &&
+    (lastPipiMs === null || lastPipiMs < lastWakeAtMs) &&
+    (lastPipiMs === null || nowMs - lastPipiMs >= 45 * 60000);
+
+  const sleepSummary: SleepSummary = {
+    isSleeping,
+    sleepingSinceIso: activeSleep ? activeSleep.startIso : null,
+    sleepingMinutes,
+    sleepTodayHours,
+    lastWakeAtMs,
+    lastSleepDurationMin,
+    postWakeReflexActive,
+  };
 
   const currentMxHour = getMxHourFloat(nowMs);
   const isNight = currentMxHour >= 22.5 || currentMxHour < 6.5;
 
-  // --- 1. PIPÍ PREDICTION ---
-  const pipiStats = computeIntervalStats(pipiTs, 0.35, 13.0, nowMs);
+  // --- 1. PIPÍ PREDICTION (Clustered Sessions + Sleep Factor + Partial Voiding) ---
+  const pipiStats = computeIntervalStats(pipiSessionTs, 0.4, 13.0, nowMs, sleepSessions);
   const pipiPersonalWeight = Math.min(0.85, pipiStats.count / 10);
   let pipiExpectedH =
     pipiStats.medianHours !== null
       ? priors.pipiHours * (1 - pipiPersonalWeight) + pipiStats.medianHours * pipiPersonalWeight
       : priors.pipiHours;
 
-  if (isNight) {
-    pipiExpectedH *= 1.35; // Overnight sleep holding factor
+  const lastWasPoquito = lastPipiSession?.lastConsistency === "poquito";
+  if (lastWasPoquito && !isSleeping) {
+    // Partial empty: bladder wasn't fully emptied, next pee comes sooner
+    pipiExpectedH *= 0.72;
   }
 
-  const lastPipiMs = pipiTs.length > 0 ? pipiTs[pipiTs.length - 1] : null;
-  const pipiNextAtMs = lastPipiMs ? lastPipiMs + pipiExpectedH * 3600000 : nowMs + 60 * 60000;
-  const pipiMinutesUntil = Math.round((pipiNextAtMs - nowMs) / 60000);
-  const pipiRatio = lastPipiMs ? (nowMs - lastPipiMs) / (pipiExpectedH * 3600000) : 0.45;
-  const pipiProb = Math.round(clamp(100 / (1 + Math.exp(-5.2 * (pipiRatio - 0.85))), 5, 98));
-  const pipiStatus: PredictionStatus =
-    pipiMinutesUntil <= 0 || pipiProb >= 80
-      ? "urgente"
-      : pipiMinutesUntil <= 45 || pipiProb >= 55
-      ? "pronto"
-      : "ok";
-  const pipiConf = computeConfidence(pipiTs.length, observedDays, pipiStats.cv);
+  if (isSleeping) {
+    pipiExpectedH *= 1.75; // Active sleep ADH/vasopressin bladder holding factor
+  } else if (isNight) {
+    pipiExpectedH *= 1.35; // Overnight holding factor
+  }
 
-  const pipiReason =
+  // Also add any sleep that occurred since last pipi (awake-equivalent holding)
+  const sleepSinceLastPipiMs =
+    lastPipiMs !== null && !isSleeping ? getSleepOverlapMs(sleepSessions, lastPipiMs, nowMs) : 0;
+  let pipiNextAtMs = lastPipiMs
+    ? lastPipiMs + pipiExpectedH * 3600000 + sleepSinceLastPipiMs * 0.5
+    : nowMs + 60 * 60000;
+
+  let pipiReason =
     pipiStats.count >= 2
-      ? `Intervalo aprendido: ~${pipiExpectedH.toFixed(1)} h (${pipiTs.length} registros + factor edad)`
+      ? `Intervalo aprendido: ~${pipiExpectedH.toFixed(1)} h (${pipiSessions.length} sesiones + edad/sueño)`
       : `Estimado base por raza y edad (${formatAgeLabel(profile.age_months)}): ~${pipiExpectedH.toFixed(1)} h`;
 
-  // --- 2. POPÓ PREDICTION (with Gastrocolic Reflex + Consistency) ---
-  const popoStats = computeIntervalStats(popoTs, 2.0, 34.0, nowMs);
+  if (isSleeping) {
+    pipiReason = `Durmiendo hace ${sleepingMinutes} min · Retención de sueño activa (alertas pausadas).`;
+  } else if (postWakeReflexActive && lastWakeAtMs !== null && lastSleepDurationMin !== null) {
+    const minsSinceWake = Math.max(0, Math.round((nowMs - lastWakeAtMs) / 60000));
+    const wakeTargetMs = lastWakeAtMs + 12 * 60000;
+    pipiNextAtMs = Math.min(pipiNextAtMs, Math.max(nowMs + 3 * 60000, wakeTargetMs));
+    pipiReason = `Reflejo post-sueño: despertó hace ${minsSinceWake} min (durmió ${lastSleepDurationMin} min) · Ventana ideal para pipí.`;
+  } else if (lastWasPoquito) {
+    pipiReason = `Último pipí fue poquito (vaciado parcial): próxima salida antes (~${pipiExpectedH.toFixed(1)} h).`;
+  }
+
+  const pipiMinutesUntil = Math.round((pipiNextAtMs - nowMs) / 60000);
+  const pipiRatio = lastPipiMs ? (nowMs - lastPipiMs) / Math.max(1800000, pipiNextAtMs - lastPipiMs) : 0.45;
+  let pipiProb = Math.round(clamp(100 / (1 + Math.exp(-5.2 * (pipiRatio - 0.85))), 5, 98));
+  if (isSleeping) {
+    pipiProb = Math.min(pipiProb, 35);
+  } else if (postWakeReflexActive) {
+    pipiProb = Math.max(pipiProb, 82);
+  }
+
+  const pipiStatus: PredictionStatus = isSleeping
+    ? sleepingMinutes >= 540
+      ? "pronto"
+      : "ok"
+    : postWakeReflexActive || pipiMinutesUntil <= 0 || pipiProb >= 80
+    ? "urgente"
+    : pipiMinutesUntil <= 45 || pipiProb >= 55
+    ? "pronto"
+    : "ok";
+
+  const pipiConf = computeConfidence(pipiSessions.length, observedDays, pipiStats.cv);
+
+  // Small-void / cluster pattern analysis (24h)
+  const sessionsLast24h = pipiSessions.filter((s) => nowMs - s.endMs <= 24 * 3600000).length;
+  const rawPipisLast24h = pipiRawTs.filter((ms) => nowMs - ms <= 24 * 3600000).length;
+  const poquitoLast24h = pipiLogs.filter(
+    (l) => nowMs - new Date(l.occurred_at).getTime() <= 24 * 3600000 && l.consistency === "poquito"
+  ).length;
+  const clusterMergesTotal = pipiLogs.length - pipiSessions.length;
+  const smallVoidPattern =
+    poquitoLast24h >= 2 ||
+    rawPipisLast24h - sessionsLast24h >= 2 ||
+    clusterMergesTotal >= 2 ||
+    (pipiStats.medianHours !== null && pipiStats.medianHours <= 1.75);
+
+  // --- 2. POPÓ PREDICTION (with Gastrocolic Reflex + Sleep + Consistency) ---
+  const popoStats = computeIntervalStats(popoTs, 2.0, 34.0, nowMs, sleepSessions);
   const popoPersonalWeight = Math.min(0.82, popoStats.count / 8);
   let popoExpectedH =
     popoStats.medianHours !== null
@@ -361,37 +589,58 @@ export function computeDogPrediction(
       ? `Ciclo digestivo aprendido: ~${popoExpectedH.toFixed(1)} h (${popoTs.length} registros)`
       : `Estimado digestivo por raza y edad: ~${popoExpectedH.toFixed(1)} h`;
 
-  // Check gastrocolic reflex: ate 10..gastroWindow mins ago, no poop since eating, and > 3h since last poop
-  if (lastComidaMs) {
-    const minsSinceMeal = (nowMs - lastComidaMs) / 60000;
-    const poopedAfterMeal = lastPopoMs !== null && lastPopoMs > lastComidaMs;
-    const hoursSincePopo = lastPopoMs ? (nowMs - lastPopoMs) / 3600000 : 12;
+  if (isSleeping) {
+    popoReason = `Durmiendo hace ${sleepingMinutes} min · Ciclo digestivo en reposo.`;
+  } else {
+    // Gastrocolic reflex after meal
+    if (lastComidaMs) {
+      const minsSinceMeal = (nowMs - lastComidaMs) / 60000;
+      const poopedAfterMeal = lastPopoMs !== null && lastPopoMs > lastComidaMs;
+      const hoursSincePopo = lastPopoMs ? (nowMs - lastPopoMs) / 3600000 : 12;
 
+      if (
+        !poopedAfterMeal &&
+        minsSinceMeal >= 5 &&
+        minsSinceMeal <= priors.gastrocolicWindowMaxMin &&
+        hoursSincePopo >= 3.0
+      ) {
+        gastrocolicActive = true;
+        const reflexTargetMs = lastComidaMs + priors.gastrocolicDelayMin * 60000;
+        popoNextAtMs = Math.min(popoNextAtMs, Math.max(nowMs + 5 * 60000, reflexTargetMs));
+        popoReason = `Reflejo gastrocólico activo: comió hace ${Math.round(minsSinceMeal)} min (ventana ideal para popó).`;
+      }
+    }
+
+    // Long-sleep wake nudge (e.g. morning wake after >= 4h sleep and > 6h since last popo)
     if (
-      !poopedAfterMeal &&
-      minsSinceMeal >= 5 &&
-      minsSinceMeal <= priors.gastrocolicWindowMaxMin &&
-      hoursSincePopo >= 3.0
+      !gastrocolicActive &&
+      lastWakeAtMs !== null &&
+      lastSleepDurationMin !== null &&
+      lastSleepDurationMin >= 240 &&
+      nowMs - lastWakeAtMs <= 45 * 60000 &&
+      (lastPopoMs === null || (nowMs - lastPopoMs) / 3600000 >= 6.0)
     ) {
-      gastrocolicActive = true;
-      const reflexTargetMs = lastComidaMs + priors.gastrocolicDelayMin * 60000;
-      popoNextAtMs = Math.min(popoNextAtMs, Math.max(nowMs + 5 * 60000, reflexTargetMs));
-      popoReason = `Reflejo gastrocólico activo: comió hace ${Math.round(minsSinceMeal)} min (ventana ideal para popó).`;
+      const morningPopoTarget = lastWakeAtMs + 25 * 60000;
+      popoNextAtMs = Math.min(popoNextAtMs, Math.max(nowMs + 5 * 60000, morningPopoTarget));
+      popoReason = `Despertó de sueño largo (${Math.round(lastSleepDurationMin / 60)} h): ventana matutina de popó.`;
     }
   }
 
   const popoMinutesUntil = Math.round((popoNextAtMs - nowMs) / 60000);
   const popoBaseRatio = lastPopoMs ? (nowMs - lastPopoMs) / (popoExpectedH * 3600000) : 0.4;
   let popoProb = Math.round(clamp(100 / (1 + Math.exp(-4.8 * (popoBaseRatio - 0.85))), 5, 96));
-  if (gastrocolicActive) {
+  if (isSleeping) {
+    popoProb = Math.min(popoProb, 25);
+  } else if (gastrocolicActive) {
     popoProb = Math.max(popoProb, 76);
   }
-  const popoStatus: PredictionStatus =
-    gastrocolicActive || popoMinutesUntil <= 0 || popoProb >= 80
-      ? "urgente"
-      : popoMinutesUntil <= 75 || popoProb >= 55
-      ? "pronto"
-      : "ok";
+  const popoStatus: PredictionStatus = isSleeping
+    ? "ok"
+    : gastrocolicActive || popoMinutesUntil <= 0 || popoProb >= 80
+    ? "urgente"
+    : popoMinutesUntil <= 75 || popoProb >= 55
+    ? "pronto"
+    : "ok";
   const popoConf = computeConfidence(popoTs.length, observedDays, popoStats.cv);
 
   // --- 3. COMIDA PREDICTION ---
@@ -402,7 +651,6 @@ export function computeDogPrediction(
       ? [7.5, 17.5, 21.0]
       : [7.5, 18.5];
 
-  // Blend each target slot with actual historical meal hours near that slot
   const learnedSlots = baseTargets.map((targetH) => {
     const near: { value: number; weight: number }[] = [];
     for (const ms of comidaTs) {
@@ -422,7 +670,6 @@ export function computeDogPrediction(
     .filter((ms) => getMxDateKey(ms) === todayKey)
     .map((ms) => getMxHourFloat(ms));
 
-  // Find next unfulfilled meal slot today, or tomorrow's first slot
   let nextSlotH: number | null = null;
   let isTomorrow = false;
   for (const slotH of learnedSlots) {
@@ -466,6 +713,20 @@ export function computeDogPrediction(
 
   const insights: ExpertInsight[] = [];
 
+  if (isSleeping) {
+    insights.push({
+      tone: "info",
+      title: `Durmiendo ahora (${sleepingMinutes} min)`,
+      detail: `Retención urinaria extendida por sueño; alertas de baño pausadas hasta que despierte. Sueño hoy: ${sleepTodayHours} h.`,
+    });
+  } else if (postWakeReflexActive) {
+    insights.push({
+      tone: "alert",
+      title: "Ventana inmediata de pipí (post-sueño)",
+      detail: pipiReason,
+    });
+  }
+
   if (gastrocolicActive) {
     insights.push({
       tone: "alert",
@@ -480,21 +741,33 @@ export function computeDogPrediction(
       detail: popoHealthAlert,
     });
   }
-  if (pipiStatus === "urgente") {
+  if (pipiStatus === "urgente" && !postWakeReflexActive) {
     insights.push({
       tone: "alert",
       title: "Hora probable de pipí",
       detail: `Superó su ventana estimada de ~${pipiExpectedH.toFixed(1)} h.`,
     });
   }
-  // High pipi frequency check (last 24h)
-  const pipisLast24h = pipiTs.filter((ms) => nowMs - ms <= 24 * 3600000).length;
-  if (pipisLast24h >= 7) {
-    insights.push({
-      tone: "warn",
-      title: `Frecuencia alta de pipí (${pipisLast24h} en 24 h)`,
-      detail: "Observa si está tomando más agua de lo normal o si hace poquito varias veces.",
-    });
+
+  // Nuanced pipi frequency insight (distinguishing small-void / cluster pattern vs abnormal spike)
+  if (sessionsLast24h >= 7 || rawPipisLast24h >= 8) {
+    const avgDailySessions = observedDays > 0 ? pipiSessions.length / observedDays : sessionsLast24h;
+    const isAbnormalSpike = observedDays >= 3 && sessionsLast24h >= avgDailySessions * 1.45;
+    if (smallVoidPattern && !isAbnormalSpike) {
+      insights.push({
+        tone: "info",
+        title: `Micciones frecuentes en poca cantidad (${sessionsLast24h} sesiones · ${rawPipisLast24h} registros en 24 h)`,
+        detail:
+          "Hace poquito varias veces (vaciado parcial/marcaje). El predictor agrupa registros cercanos (<20 min) y calibra su ritmo sin falsas alarmas.",
+      });
+    } else {
+      insights.push({
+        tone: "warn",
+        title: `Frecuencia alta de pipí (${sessionsLast24h} sesiones en 24 h)`,
+        detail:
+          "Por encima de su promedio habitual; observa si tomó más agua de lo normal o si hace poquito varias veces.",
+      });
+    }
   }
 
   insights.push({
@@ -525,6 +798,7 @@ export function computeDogPrediction(
     confidenceStage,
     observedDays,
     totalSamples: dogLogs.length,
+    sleep: sleepSummary,
     pipi: {
       eventType: "pipi",
       status: pipiStatus,
@@ -532,11 +806,14 @@ export function computeDogPrediction(
       minutesUntil: pipiMinutesUntil,
       probabilityNow: pipiProb,
       confidence: pipiConf,
-      sampleCount: pipiTs.length,
+      sampleCount: pipiSessions.length,
       avgIntervalHours: Number(pipiExpectedH.toFixed(1)),
-      peakHours: detectPeakHours(pipiTs),
-      lastAtIso: pipiLogs.length > 0 ? pipiLogs[pipiLogs.length - 1].occurred_at : null,
+      peakHours: detectPeakHours(pipiSessionTs),
+      lastAtIso: lastPipiSession ? lastPipiSession.lastIso : null,
       reason: pipiReason,
+      postWakeActive: postWakeReflexActive,
+      smallVoidPattern,
+      sessionsLast24h,
     },
     popo: {
       eventType: "popo",
